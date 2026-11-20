@@ -10,6 +10,7 @@ TypeScript sources are formatted with Prettier. Run `npm run format` before comm
 - `src/spec.ts` defines and loads reviewed rule data.
 - `src/linter.ts` validates XML without depending on VS Code.
 - `src/completion.ts` generates suggestions for incomplete XML.
+- `src/navigation.ts` resolves definitions, references, and the outline of bundle XML without depending on VS Code.
 - `src/bundle.ts` checks saved bundle-local references.
 - `src/directives.ts` applies inline `apigee-tools disable` comments.
 - `src/fixes.ts` computes quick-fix edits without depending on VS Code.

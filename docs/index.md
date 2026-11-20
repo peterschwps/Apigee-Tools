@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics and context-aware completion in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 
@@ -149,6 +149,22 @@ Use the light bulb or **Ctrl+.** on a diagnostic:
 - **Disable … for this line** inserts the inline suppression comment above the reported line, or extends an existing directive there. It is not offered where a comment cannot be placed, such as inside a multi-line start tag or on the XML declaration line.
 - **Remove policy reference** removes an AX112 manifest entry, including its line when it contains only that entry.
 - **Create policies/….xml** creates and opens an empty file for an AX112 manifest entry. Existing files are preserved. Configure the policy in the new file; this fix checks file existence only.
+
+## Navigation
+
+**Go to Definition** (F12 or Ctrl/Cmd+click) follows the names that connect bundle files:
+
+| From | To |
+| --- | --- |
+| `Step/Name` in a proxy endpoint, target endpoint, or shared flow | The policy of that name in the same bundle |
+| `RouteRule/TargetEndpoint` | The target endpoint of that name or file name in the same proxy |
+| `SharedFlowBundle` in a FlowCallout policy | The shared flow bundle of that name in the workspace |
+
+**Find All References** (Shift+F12) works the other way. On a policy's `name` attribute it lists the steps that run the policy, on a target endpoint's `name` the route rules that use it, and on a shared flow bundle's `name` the FlowCallout policies of all bundles in the workspace that call it. Go to Definition on such a `name` also shows these references.
+
+The **Outline** view and breadcrumbs show the flows of proxy endpoints, target endpoints, and shared flows: PreFlow, conditional flows with their condition, PostFlow, fault rules, the steps of each request and response by policy name, route rules, and connections.
+
+Navigation reads the other files from disk, or from the editor if they have unsaved changes. Names with templates, such as `{flow.variable}`, are not followed, and files matching `apigeeTools.exclude` or under `node_modules` or `target` are left out of the workspace search.
 
 ## Command line
 

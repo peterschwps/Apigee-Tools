@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion and quick fixes in the editor. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
+Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion, quick fixes, and navigation between policies, flows, and shared flows in the editor. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
 
 **Alpha:** validation is based on reviewed Google documentation and is intentionally incomplete where the documentation is ambiguous. A clean result does not prove that Apigee will deploy or correctly execute a proxy.
 
