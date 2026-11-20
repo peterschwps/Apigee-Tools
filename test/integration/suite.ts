@@ -191,6 +191,59 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'go to definition, references, and the outline work in bundle XML',
+    async () => {
+      const proxy = await open('hello', 'apiproxy', 'proxies', 'default.xml');
+      const step = proxy.positionAt(
+        proxy.getText().indexOf('SA-Limit</Name>') + 1,
+      );
+      const definitions = await vscode.commands.executeCommand<
+        (vscode.Location | vscode.LocationLink)[]
+      >('vscode.executeDefinitionProvider', proxy.uri, step);
+      const targets = definitions.map(item =>
+        'targetUri' in item ? item.targetUri.path : item.uri.path,
+      );
+      assert.ok(
+        targets.some(file =>
+          file.endsWith('/hello/apiproxy/policies/SA-Limit.xml'),
+        ),
+        `unexpected definitions: ${targets.join(', ')}`,
+      );
+
+      const policy = await open(
+        'hello',
+        'apiproxy',
+        'policies',
+        'SA-Limit.xml',
+      );
+      const name = policy.positionAt(
+        policy.getText().indexOf('"SA-Limit"') + 2,
+      );
+      const references = await vscode.commands.executeCommand<
+        vscode.Location[]
+      >('vscode.executeReferenceProvider', policy.uri, name);
+      const files = references.map(location => location.uri.path);
+      assert.ok(
+        files.some(file =>
+          file.endsWith('/hello/apiproxy/proxies/default.xml'),
+        ),
+        `unexpected references: ${files.join(', ')}`,
+      );
+
+      const symbols = await vscode.commands.executeCommand<
+        vscode.DocumentSymbol[]
+      >('vscode.executeDocumentSymbolProvider', proxy.uri);
+      assert.deepEqual(
+        symbols.map(symbol => symbol.name),
+        ['ProxyEndpoint default'],
+      );
+      assert.ok(
+        symbols[0].children.some(child => child.name === 'PreFlow'),
+        'expected PreFlow in the outline',
+      );
+    },
+  ],
+  [
     'activation runs no gcloud command',
     async () => {
       assert.deepEqual(gcloudCalls(), []);
