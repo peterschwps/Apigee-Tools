@@ -552,7 +552,7 @@ function table(
                     <td class="empty" colspan="4">
                       ${
                         snapshot.rows.some(row => row.kind === kind)
-                          ? 'None match the filters.'
+                          ? 'No results match the current filters.'
                           : 'None in this organization yet.'
                       }
                     </td>

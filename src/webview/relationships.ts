@@ -160,8 +160,8 @@ export function relationshipsTab(
           ? html`<p class="muted" role="status">
               ${
                 state.missingKey
-                  ? 'No app has this API key.'
-                  : 'No matches. Press Enter to look it up as an API key.'
+                  ? 'No app found for this API key.'
+                  : 'No matches. Press Enter to search for an exact API key.'
               }
             </p>`
           : nothing
@@ -606,7 +606,7 @@ function details(
     ${
       chain.length
         ? html`
-            <h4 class="group-title">Along This Chain</h4>
+            <h4 class="group-title">Findings in This Chain</h4>
             <ul class="relation-list">
               ${chain
                 .slice(0, listLimit)
@@ -668,7 +668,7 @@ function keysView(
             : 'Never expires',
           products.length
             ? `API products: ${products.join(', ')}`
-            : 'No linked API product',
+            : 'No API products linked',
         ].filter(Boolean);
         return html`<li data-tooltip=${more.join('\n')}>
           ${statusIcon(signs[state.sign])}<span>${state.name}</span>
@@ -777,7 +777,7 @@ function liveState(
 /** What an edge between an app and an API product says, if anything. */
 function approval(kind: string | undefined): string | undefined {
   if (kind === 'pending') return 'Waiting for approval';
-  if (kind === 'revoked') return 'No working API key';
+  if (kind === 'revoked') return 'No usable API key';
   return undefined;
 }
 

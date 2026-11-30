@@ -51,7 +51,7 @@
       "path": "/CORS/MaxAge",
       "complete": true,
       "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/cors-policy#max-age",
-      "text": { "kind": "format", "format": "Use a nonnegative integer or -1 seconds.", "pattern": "^(?:-1|[0-9]+)$" }
+      "text": { "kind": "format", "format": "Use a non-negative number of seconds or -1.", "pattern": "^(?:-1|[0-9]+)$" }
     },
     {
       "path": "/CORS/AllowCredentials",

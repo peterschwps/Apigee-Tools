@@ -668,7 +668,7 @@ function rowsOf(map: FlowMap, state: FlowState, actions: FlowActions): Row[] {
           ? `If ${item.condition}`
           : '',
         ...item.facts,
-        follows && item.followed ? 'The view follows this route' : '',
+        follows && item.followed ? 'Route shown in the flow map' : '',
       ].filter(Boolean);
       rows.push({
         key: item.key,

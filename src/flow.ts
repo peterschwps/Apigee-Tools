@@ -833,7 +833,7 @@ function backendItem(
       at: target.at,
       text: 'No Connection',
       sign: 'unknown',
-      facts: ['The target endpoint names no HTTP or local target connection'],
+      facts: ['This target endpoint has no HTTP or local target connection'],
     };
   }
   if (connection.kind === 'local') {
@@ -851,7 +851,7 @@ function backendItem(
       facts: [
         text
           ? 'Proxy chaining: calls an API proxy of the same environment without the network'
-          : 'The local target connection names no API proxy or path',
+          : 'The local target connection specifies neither an API proxy nor a path',
       ],
     };
   }
@@ -925,7 +925,7 @@ function errorItem(
         name: 'DefaultFaultRule',
         summary: 'Otherwise',
         ...(shadowed && { sign: 'warning', muted: true }),
-        facts: [shadowed ?? 'Runs when no fault rule ran'],
+        facts: [shadowed ?? 'Runs if no other fault rule executes'],
         steps: stepsView(
           scope,
           fallback.steps,
@@ -978,7 +978,11 @@ function stepsView(
         ...base,
         at: step.at,
         sign: 'unknown',
-        facts: [step.policy ? 'Not in this bundle' : 'Names no policy'],
+        facts: [
+          step.policy
+            ? 'Not in this bundle'
+            : 'This step does not reference a policy',
+        ],
       };
     }
     const facts: string[] = [];

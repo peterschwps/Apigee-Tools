@@ -1037,7 +1037,7 @@ class ApigeeFlow extends LitElement {
           </button>`,
           loading: progress('Loading environments…'),
           untrusted: html`<p class="muted">
-            Environments need a trusted workspace.
+            Trust this workspace to view deployed flows.
             <button class="link" @click=${() => send({ type: 'trust' })}>
               Manage Workspace Trust
             </button>
@@ -1095,7 +1095,7 @@ function problemNotice(problem: Problem) {
       ${pathSetting} ${retry}
     `,
     gcloudFailed: html`${pathSetting} ${retry}`,
-    signedOut: html`${button('Sign in with gcloud', { type: 'signIn' })}${retry}`,
+    signedOut: html`${button('Sign in with GCloud', { type: 'signIn' })}${retry}`,
     noOrganization: retry,
     api: retry,
   }[problem.reason];

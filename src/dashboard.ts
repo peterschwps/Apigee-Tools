@@ -840,7 +840,7 @@ export function registerDashboard(
       if (developers?.length === 1000) {
         notes.push({
           tone: 'info',
-          text: 'Apigee returns at most 1,000 developers with details; the owners of other apps show without name and status.',
+          text: 'Developer details are available for up to 1,000 developers. Some app owners may appear without a name or status.',
         });
       }
       const built = relationshipsOf(organization, {

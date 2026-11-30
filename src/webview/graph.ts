@@ -250,10 +250,16 @@ export function buildGraph(
   for (const node of nodes.values()) {
     if (node.column === 'products' && node.product) {
       if (!incoming.has(node.id)) {
-        node.findings.push({ tone: 'info', text: 'No API key is for it' });
+        node.findings.push({
+          tone: 'info',
+          text: 'No API keys are associated with this product',
+        });
       }
       if (!outgoing.has(node.id)) {
-        node.findings.push({ tone: 'info', text: 'Lists no API proxies' });
+        node.findings.push({
+          tone: 'info',
+          text: 'This product lists no API proxies',
+        });
       }
     }
     if (
@@ -262,7 +268,7 @@ export function buildGraph(
       data.products &&
       !incoming.has(node.id)
     ) {
-      node.findings.push({ tone: 'info', text: 'No linked API product' });
+      node.findings.push({ tone: 'info', text: 'No API products linked' });
     }
   }
   return { nodes, edges, outgoing, incoming };

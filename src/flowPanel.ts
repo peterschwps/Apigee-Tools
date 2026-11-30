@@ -418,7 +418,7 @@ export function registerFlowPanel(
     environment: string,
   ): Promise<{ built: Built; note?: Note }> {
     if (!vscode.workspace.isTrusted) {
-      throw new Error('Environments need a trusted workspace.');
+      throw new Error('Trust this workspace to view deployed flows.');
     }
     const scope = known;
     const row = rowOf(current);

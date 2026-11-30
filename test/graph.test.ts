@@ -370,7 +370,10 @@ test('an app reaches an API product through its best key', () => {
   assert.deepEqual(state('apps:renewed'), [
     'good',
     'Approved',
-    ['info: Key *****old2: Revoked', 'info: Key *****old2: Expires on 2026-11-30'],
+    [
+      'info: Key *****old2: Revoked',
+      'info: Key *****old2: Expires on 2026-11-30',
+    ],
   ]);
   assert.deepEqual(state('apps:lost'), [
     'error',
@@ -393,13 +396,13 @@ test('findings mark what nothing uses, what is missing, and what is off', () => 
   const findings = (id: string) =>
     nodes.get(id)?.findings.map(finding => `${finding.tone}: ${finding.text}`);
   assert.deepEqual(findings('products:unused'), [
-    'info: No API key is for it',
-    'info: Lists no API proxies',
+    'info: No API keys are associated with this product',
+    'info: This product lists no API proxies',
   ]);
   assert.deepEqual(findings('products:partner-gold'), [
     'info: Not available in eval',
   ]);
-  assert.deepEqual(findings('apis:admin'), ['info: No linked API product']);
+  assert.deepEqual(findings('apis:admin'), ['info: No API products linked']);
   assert.deepEqual(findings('apis:partner-gateway'), ['warning: Not found']);
   assert.deepEqual(findings('owners:developer/d3'), ['error: Inactive']);
   assert.deepEqual(findings('apps:a3'), [

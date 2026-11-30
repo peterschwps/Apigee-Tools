@@ -389,7 +389,7 @@ test('fault rules count in evaluation order, and DefaultFaultRule follows them',
   );
   assert.deepEqual(
     [otherwise.sign, otherwise.facts],
-    [undefined, ['Runs when no fault rule ran']],
+    [undefined, ['Runs if no other fault rule executes']],
   );
 
   // Without fault rules, the DefaultFaultRule runs for every fault
@@ -485,7 +485,7 @@ test('steps tell what their policy does where it runs', () => {
   ]);
   assert.deepEqual(facts('p0/request/proxy/pre/4'), [
     'unknown',
-    'Names no policy',
+    'This step does not reference a policy',
   ]);
   // In a fault rule, RaiseFault stops the rule, and caching has no request
   assert.deepEqual(facts('p0/error/proxy/rules/0/0'), [
