@@ -528,16 +528,6 @@ function details(
         .map(finding => ({ node: other, finding })),
     )
     .sort((a, b) => rank(a.finding) - rank(b.finding));
-  const counts = columns
-    .filter(column => column !== node.column)
-    .map(
-      column =>
-        [
-          column,
-          lineal.filter(id => graph.nodes.get(id)?.column === column).length,
-        ] as const,
-    )
-    .filter(([, count]) => count);
 
   return html`
     <div class="side-head">
@@ -606,16 +596,6 @@ function details(
                 )}
             </ul>
           `
-        : nothing
-    }
-    ${
-      counts.length
-        ? html`<p class="muted hint">
-            In this chain:
-            ${counts
-              .map(([column, count]) => `${titles[column]} ${count}`)
-              .join(' · ')}
-          </p>`
         : nothing
     }
   `;
