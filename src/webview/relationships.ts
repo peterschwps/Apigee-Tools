@@ -531,10 +531,10 @@ function details(
 
   return html`
     <div class="side-head">
-      ${statusIcon(current.sign)}
+      ${statusWithTooltip(current.sign, current.label)}
       <h3 tabindex="-1">${node.name}</h3>
     </div>
-    <p class="muted">${kind} · ${current.label}</p>
+    <p class="muted">${kind}</p>
     <dl class="facts">${facts(node, state)}</dl>
     ${
       node.app && node.keys?.length
@@ -557,15 +557,13 @@ function details(
       return html`
         <h4 class="group-title">${titles[column]}</h4>
         <ul class="relation-list">
-          ${list
-            .slice(0, listLimit)
-            .map(
-              ({ node: other, note }) =>
-                html`<li>
-                  ${statusIcon(live(other).sign)} ${link(other)}
-                  ${note ? html`<span class="muted">${note}</span>` : nothing}
-                </li>`,
-            )}
+          ${list.slice(0, listLimit).map(({ node: other, note }) => {
+            const status = live(other);
+            return html`<li>
+              ${statusWithTooltip(status.sign, status.label)} ${link(other)}
+              ${note ? html`<span class="muted">${note}</span>` : nothing}
+            </li>`;
+          })}
           ${
             list.length > listLimit
               ? html`<li class="muted">+${list.length - listLimit} more</li>`
@@ -601,6 +599,16 @@ function details(
   `;
 }
 
+function statusWithTooltip(sign: Sign, label: string): TemplateResult {
+  return html`<span
+    class="sign"
+    role="img"
+    aria-label=${label}
+    data-tooltip=${label}
+    >${statusIcon(sign)}</span
+  >`;
+}
+
 /**
  * The API keys of an app, by their last four characters, each with its state
  * and a button that copies the full key, which only the extension knows.
@@ -632,13 +640,7 @@ function keysView(
             : 'No API products linked',
         ].filter(Boolean);
         return html`<li data-tooltip=${more.join('\n')}>
-          <span
-            class="sign"
-            role="img"
-            aria-label=${state.label}
-            data-tooltip=${state.label}
-            >${statusIcon(signs[state.sign])}</span
-          >
+          ${statusWithTooltip(signs[state.sign], state.label)}
           <span>${state.name}</span>
           ${
             key.hint

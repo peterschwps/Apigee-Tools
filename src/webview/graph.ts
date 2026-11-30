@@ -193,7 +193,7 @@ export function buildGraph(
       name: product.name,
       terms: terms(product.name, product.displayName, product.attributes),
       sign: available ? 'good' : 'none',
-      label: `${available ? 'Available' : 'Not available'} in ${environment}`,
+      label: available ? 'Available' : 'Not available',
       findings: available
         ? []
         : [{ tone: 'info', text: `Not available in ${environment}` }],
