@@ -211,10 +211,10 @@ test('keys show what keeps them from working, and so do their apps', () => {
       nodes.get(id)!.keys!.map(key => [key.name, key.sign, key.label]),
     ),
     [
-      ['…k3fz', 'good', 'Approved'],
-      ['…a91b', 'warning', 'Waiting for approval of partner-gold'],
-      ['…77qd', 'warning', 'Expires on 2026-11-25'],
-      ['…old1', 'error', 'Expired on 2026-11-19'],
+      ['*****k3fz', 'good', 'Approved'],
+      ['*****a91b', 'warning', 'Waiting for approval of partner-gold'],
+      ['*****77qd', 'warning', 'Expires on 2026-11-25'],
+      ['*****old1', 'error', 'Expired on 2026-11-19'],
     ],
   );
   assert.deepEqual(
@@ -224,7 +224,7 @@ test('keys show what keeps them from working, and so do their apps', () => {
     ]),
     [
       ['good', 'Approved'],
-      ['warning', 'Key …a91b: Waiting for approval of partner-gold'],
+      ['warning', 'Key *****a91b: Waiting for approval of partner-gold'],
       ['error', 'Revoked'],
     ],
   );
@@ -356,26 +356,26 @@ test('an app reaches an API product through its best key', () => {
   // the worst finding comes first
   assert.deepEqual(state('apps:rotated'), [
     'warning',
-    'Key …new1: Waiting for approval of q',
+    'Key *****new1: Waiting for approval of q',
     [
-      'warning: Key …new1: Waiting for approval of q',
-      'info: Key …old1: Revoked',
+      'warning: Key *****new1: Waiting for approval of q',
+      'info: Key *****old1: Revoked',
     ],
   ]);
   assert.deepEqual(state('apps:stuck'), [
     'error',
-    'Key …gone: Expired on 2026-11-19',
-    ['error: Key …gone: Expired on 2026-11-19'],
+    'Key *****gone: Expired on 2026-11-19',
+    ['error: Key *****gone: Expired on 2026-11-19'],
   ]);
   assert.deepEqual(state('apps:renewed'), [
     'good',
     'Approved',
-    ['info: Key …old2: Revoked', 'info: Key …old2: Expires on 2026-11-30'],
+    ['info: Key *****old2: Revoked', 'info: Key *****old2: Expires on 2026-11-30'],
   ]);
   assert.deepEqual(state('apps:lost'), [
     'error',
-    'Key …exp3: Expired on 2026-11-19',
-    ['error: Key …exp3: Expired on 2026-11-19'],
+    'Key *****exp3: Expired on 2026-11-19',
+    ['error: Key *****exp3: Expired on 2026-11-19'],
   ]);
   assert.deepEqual(state('apps:nameless'), [
     'error',
@@ -404,8 +404,8 @@ test('findings mark what nothing uses, what is missing, and what is off', () => 
   assert.deepEqual(findings('owners:developer/d3'), ['error: Inactive']);
   assert.deepEqual(findings('apps:a3'), [
     'error: App revoked',
-    'warning: Key …77qd: Expires on 2026-11-25',
-    'info: Key …old1: Expired on 2026-11-19',
+    'warning: Key *****77qd: Expires on 2026-11-25',
+    'info: Key *****old1: Expired on 2026-11-19',
   ]);
 });
 

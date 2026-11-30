@@ -422,7 +422,7 @@ function keyState(key: ApiKey, index: number, now: number): KeyState {
   const worst =
     findings.find(finding => finding.tone === 'error') ?? findings[0];
   return {
-    name: key.hint ? `…${key.hint}` : `Key ${index + 1}`,
+    name: key.hint ? `*****${key.hint}` : `Key ${index + 1}`,
     sign: worst
       ? worst.tone === 'error'
         ? 'error'
@@ -455,7 +455,7 @@ function appState(
       key.findings.map((finding): Finding => ({
         tone: replaced[index] ? 'info' : finding.tone,
         // Keys without their last characters are named "Key 2" already
-        text: `${key.name.startsWith('…') ? 'Key ' : ''}${key.name}: ${finding.text}`,
+        text: `${key.name.startsWith('*****') ? 'Key ' : ''}${key.name}: ${finding.text}`,
         key: index,
       })),
     ),
