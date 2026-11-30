@@ -311,6 +311,7 @@ export type HostMessage =
   | { type: 'pin'; node: string }
   // The answer to a key search: where the key is, if any app has it
   | { type: 'keyOwner'; found?: KeyRef }
+  | { type: 'keyCopied'; organization: string; key: KeyRef }
   | { type: 'flow'; flow: FlowView };
 
 export type WebviewMessage =

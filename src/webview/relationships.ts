@@ -8,6 +8,7 @@ import type {
   App,
   Attribute,
   FlowHookPoint,
+  KeyRef,
   Relationships,
   Row,
 } from '../protocol';
@@ -47,6 +48,8 @@ export type RelationshipState = {
   query: string;
   /** Whether the host found no app with the key searched for. */
   missingKey: boolean;
+  /** The key whose copy button briefly confirms the clipboard write. */
+  copiedKey?: KeyRef;
   /** The node of each column that keyboard focus enters it at. */
   roving: Partial<Record<Column, string>>;
   attributeNameWidth?: number;
@@ -564,7 +567,7 @@ function details(
     }
     ${
       node.app && node.keys?.length
-        ? keysView(node.app, node.keys, actions)
+        ? keysView(node.app, node.keys, actions, state.copiedKey)
         : nothing
     }
     ${
@@ -711,12 +714,14 @@ function keysView(
   app: App,
   keys: readonly KeyState[],
   actions: RelationshipActions,
+  copiedKey?: KeyRef,
 ): TemplateResult {
   return html`
     <h4 class="group-title">API Keys</h4>
     <ul class="relation-list keys">
       ${app.keys.map((key, index) => {
         const state = keys[index];
+        const copied = copiedKey?.app === app.id && copiedKey.key === index;
         const products = key.products.map(product =>
           product.status === 'pending'
             ? `${product.name} (waiting for approval)`
@@ -733,18 +738,28 @@ function keysView(
             ? `API products: ${products.join(', ')}`
             : 'No API products linked',
         ].filter(Boolean);
-        return html`<li data-tooltip=${more.join('\n')}>
+        return html`<li>
           ${statusWithTooltip(signs[state.sign], state.label)}
-          <span>${state.name}</span>
+          <span data-tooltip=${more.join('\n')}>${state.name}</span>
           ${
             key.hint
               ? html`<button
-                  class="icon-button"
-                  data-tooltip="Copy API Key"
-                  aria-label=${`Copy API Key ${state.name}`}
-                  @click=${() => actions.copyKey(app.id, index)}
+                  type="button"
+                  class="icon-button key-copy"
+                  aria-disabled=${copied ? 'true' : 'false'}
+                  aria-label=${
+                    copied
+                      ? `Copied API Key ${state.name}`
+                      : `Copy API Key ${state.name}`
+                  }
+                  @click=${() => {
+                    if (!copied) actions.copyKey(app.id, index);
+                  }}
                 >
-                  <vscode-icon name="copy"></vscode-icon>
+                  <vscode-icon
+                    name=${copied ? 'check' : 'copy'}
+                    aria-hidden="true"
+                  ></vscode-icon>
                 </button>`
               : nothing
           }

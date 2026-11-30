@@ -400,11 +400,29 @@ export function registerDashboard(
         break;
       }
       case 'copyKey': {
+        const organization = snapshot.organization;
+        if (
+          !snapshot.trusted ||
+          !organization ||
+          relationships?.organization !== organization
+        ) {
+          break;
+        }
         const key = [...keyOwners].find(
           ([, owner]) => owner.app === message.app && owner.key === message.key,
         )?.[0];
         if (key) {
-          await vscode.env.clipboard.writeText(key);
+          try {
+            await vscode.env.clipboard.writeText(key);
+          } catch {
+            void vscode.window.showErrorMessage('Could not copy the API key.');
+            break;
+          }
+          send({
+            type: 'keyCopied',
+            organization,
+            key: { app: message.app, key: message.key },
+          });
           vscode.window.setStatusBarMessage('$(check) API key copied', 3000);
         }
         break;

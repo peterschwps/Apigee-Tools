@@ -932,6 +932,17 @@ export const styles = css`
     gap: 4px 6px;
   }
 
+  .key-copy[aria-disabled='true'] {
+    border-color: transparent;
+    background: none;
+    color: var(--at-text-muted);
+    cursor: default;
+  }
+
+  .key-copy[aria-disabled='true'] vscode-icon {
+    color: inherit;
+  }
+
   /* Texts after a name stay beside it while there is room, and wrap there */
   .relation-list li > .muted,
   .relation-list .fill {

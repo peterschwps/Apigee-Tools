@@ -17,6 +17,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import type {
   FlowView,
   HostMessage,
+  KeyRef,
   Problem,
   Relationships,
   Snapshot,
@@ -123,6 +124,7 @@ class ApigeeDashboard extends LitElement {
     relationships: { state: true },
     query: { state: true },
     missingKey: { state: true },
+    copiedKey: { state: true },
     roving: { state: true },
   };
 
@@ -135,10 +137,12 @@ class ApigeeDashboard extends LitElement {
   // The search of the Relationships tab is never kept: it may hold an API key
   declare query: string;
   declare missingKey: boolean;
+  declare copiedKey: KeyRef | undefined;
   declare roving: Partial<Record<Column, string>>;
 
   /** Whether the Relationships tab asked the host for its data. */
   private relationshipsRequested = false;
+  private copiedKeyTimer?: ReturnType<typeof setTimeout>;
 
   /** Hides the tooltip once a render removed its element. */
   private syncTooltip = () => {};
@@ -271,7 +275,17 @@ class ApigeeDashboard extends LitElement {
         } else {
           this.missingKey = true;
         }
+      } else if (message?.type === 'keyCopied') {
+        if (message.organization !== this.snapshot?.organization) return;
+        this.copiedKey = message.key;
+        clearTimeout(this.copiedKeyTimer);
+        this.copiedKeyTimer = setTimeout(() => {
+          this.copiedKey = undefined;
+        }, 900);
       } else if (message?.type === 'snapshot') {
+        if (message.snapshot.organization !== this.snapshot?.organization) {
+          this.copiedKey = undefined;
+        }
         this.snapshot = message.snapshot;
       }
     });
@@ -560,6 +574,7 @@ class ApigeeDashboard extends LitElement {
                     pinned: this.view.pinned,
                     query: this.query,
                     missingKey: this.missingKey,
+                    copiedKey: this.copiedKey,
                     roving: this.roving,
                     attributeNameWidth: this.view.attributeNameWidth,
                   },
