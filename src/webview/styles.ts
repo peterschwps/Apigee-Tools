@@ -777,11 +777,6 @@ export const styles = css`
     white-space: nowrap;
   }
 
-  .more {
-    padding: 0 6px;
-    color: var(--at-text-muted);
-  }
-
   /* Status colors only for lines here too: waiting dashed, revoked dotted */
   .edge {
     fill: none;

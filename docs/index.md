@@ -218,7 +218,7 @@ Search by name, email, attribute as `name=value`, such as `tier=gold`, or the la
 
 A dashed line in the warning color leads from an app to an API product that its keys wait for approval of, a dotted line in the error color to one that no working key of the app may use. For a chosen chain or a search, plain dashed lines lead from its proxies to the shared flows of the environment's flow hooks.
 
-- Each column shows at most 100 nodes, the chosen, found, and troubled ones first; search or choose a node to see others.
+- Each column shows all nodes in the current view. Search or choose a node to narrow the graph.
 - Shared flow calls come from the FlowCallout policies of the deployed revisions. Names set through variables are not resolved, and a FlowCallout counts even when no step runs it.
 - Apigee lists at most 1,000 developers; app owners beyond them show without name or status.
 

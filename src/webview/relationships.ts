@@ -82,8 +82,6 @@ export const hookNames: Readonly<Record<FlowHookPoint, string>> = {
   PostProxyFlowHook: 'Post-Proxy',
 };
 
-// Nodes per column; search or a choice narrows larger organizations
-const limit = 100;
 // Entries per group in the side panel
 const listLimit = 50;
 
@@ -230,12 +228,7 @@ function prepare(
     graph,
     matches,
     shown,
-    layout: layout(graph, shown, {
-      limit,
-      hooks: roots.length > 0,
-      // The node chosen in a pinned chain stays in view too
-      first: new Set([...roots, ...chosen]),
-    }),
+    layout: layout(graph, shown, { hooks: roots.length > 0 }),
   };
   cache = { key, value };
   return value;
@@ -261,7 +254,7 @@ function graphView(
         moveInGraph(event, graph, shape, actions)}
     >
       ${columns.map((column, index) => {
-        const { ids, hidden } = shape.columns[index];
+        const { ids } = shape.columns[index];
         // Keyboard focus enters a column at its last focused node
         const entry = ids.includes(state.roving[column] ?? '')
           ? state.roving[column]
@@ -270,9 +263,7 @@ function graphView(
           <section class="graph-column" aria-label=${titles[column]}>
             <h3 class="column-title">
               <span>${titles[column]}</span>
-              <vscode-badge variant="counter"
-                >${ids.length + hidden}</vscode-badge
-              >
+              <vscode-badge variant="counter">${ids.length}</vscode-badge>
             </h3>
             <ul>
               ${ids.map(id => {
@@ -284,16 +275,6 @@ function graphView(
                   match: matches.has(id),
                 });
               })}
-              ${
-                hidden
-                  ? html`<li
-                      class="more"
-                      data-tooltip="Search or choose a node to see the others"
-                    >
-                      +${hidden.toLocaleString('en')} more
-                    </li>`
-                  : nothing
-              }
             </ul>
           </section>
           ${

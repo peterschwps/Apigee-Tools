@@ -428,7 +428,7 @@ test('the layout untangles crossing edges and is deterministic', () => {
     notes: [],
   };
   const graph = buildGraph(crossing, [], 'eval', now);
-  const first = layout(graph, undefined, { limit: 100, hooks: false });
+  const first = layout(graph, undefined, { hooks: false });
   assert.deepEqual(first.columns[0].ids, [
     'owners:developer/a',
     'owners:developer/b',
@@ -438,30 +438,23 @@ test('the layout untangles crossing edges and is deterministic', () => {
     [0, 0],
     [1, 1],
   ]);
-  assert.deepEqual(
-    layout(graph, undefined, { limit: 100, hooks: false }),
-    first,
-  );
+  assert.deepEqual(layout(graph, undefined, { hooks: false }), first);
 });
 
-test('the layout caps each column, keeping chosen and troubled nodes', () => {
+test('the layout shows all nodes in a column and respects the selection', () => {
   const graph = buildGraph(data, rows, 'eval', now);
-  const capped = layout(graph, undefined, {
-    limit: 1,
-    hooks: false,
-    first: new Set(['apps:a1']),
-  });
-  assert.deepEqual(capped.columns[1], { ids: ['apps:a1'], hidden: 2 });
-  // Without a choice, the revoked app comes first
-  assert.deepEqual(
-    layout(graph, undefined, { limit: 1, hooks: false }).columns[1].ids,
-    ['apps:a3'],
+  const app = graph.nodes.get('apps:a1')!;
+  for (let index = 0; index < 101; index++) {
+    const id = `apps:example-${index}`;
+    graph.nodes.set(id, { ...app, id, name: `Example ${index}` });
+  }
+  assert.equal(
+    layout(graph, undefined, { hooks: false }).columns[1].ids.length,
+    104,
   );
   const shown = lineage(graph, ['products:unused']);
   assert.deepEqual(
-    layout(graph, shown, { limit: 100, hooks: false }).columns.map(
-      column => column.ids,
-    ),
+    layout(graph, shown, { hooks: false }).columns.map(column => column.ids),
     [[], [], ['products:unused'], [], []],
   );
 });
@@ -469,7 +462,7 @@ test('the layout caps each column, keeping chosen and troubled nodes', () => {
 test('hook edges are drawn only when asked for', () => {
   const graph = buildGraph(data, rows, 'eval', now);
   const kinds = (hooks: boolean) =>
-    layout(graph, undefined, { limit: 100, hooks }).gutters[3].map(
+    layout(graph, undefined, { hooks }).gutters[3].map(
       edge => edge.kind ?? 'call',
     );
   assert.ok(!kinds(false).includes('hook'));
