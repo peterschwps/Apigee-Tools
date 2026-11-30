@@ -107,7 +107,7 @@ export const styles = css`
     color: var(--at-info);
   }
 
-  /* Header: the title and the session, with the context selects in a row below */
+  /* Header: the title and the session, with the environment in a row below */
   .topbar {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -115,7 +115,7 @@ export const styles = css`
     align-items: center;
     gap: 18px 24px;
     padding: 20px 20px 0;
-    /* Keyboard focus follows the rows: the selects come after Refresh */
+    /* Keyboard focus follows the rows: the environment comes after Refresh */
     reading-flow: grid-rows;
   }
 
@@ -155,15 +155,59 @@ export const styles = css`
   }
 
   /* Wide enough for 30-character project IDs; the option list copies the width */
-  #organization,
   #environment {
     width: 250px;
     max-width: 100%;
   }
 
+  .organization-context {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: min(250px, 28vw);
+    min-width: 0;
+    color: var(--at-text-muted);
+    font-size: 12px;
+  }
+
+  .organization-context:not(:last-child) {
+    padding-inline-end: 8px;
+    margin-inline-end: 2px;
+    border-inline-end: 1px solid var(--at-border);
+  }
+
+  .organization-context vscode-icon {
+    flex-shrink: 0;
+    color: inherit;
+  }
+
+  .organization-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    font: inherit;
+  }
+
+  select.organization-name {
+    padding: 3px 4px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  select.organization-name:hover {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--at-text);
+  }
+
   /* Only the icon, which the tooltip names; a line sets it apart from Refresh */
   .account {
     display: flex;
+    flex-shrink: 0;
     padding-right: 8px;
     border-right: 1px solid var(--at-border);
     color: var(--at-text-muted);
@@ -177,6 +221,7 @@ export const styles = css`
 
   /* Refresh in the account's gray; hover brings the full icon color */
   .session .refresh {
+    flex-shrink: 0;
     color: var(--at-text-muted);
   }
 

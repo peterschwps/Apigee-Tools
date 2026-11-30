@@ -143,9 +143,6 @@ class ApigeeDashboard extends LitElement {
   /** Hides the tooltip once a render removed its element. */
   private syncTooltip = () => {};
 
-  /** Whether a load has finished; Refresh shows only from then on. */
-  private loaded = false;
-
   /** The element to focus after the next render, as a selector. */
   private focusNext?: string;
 
@@ -275,11 +272,7 @@ class ApigeeDashboard extends LitElement {
           this.missingKey = true;
         }
       } else if (message?.type === 'snapshot') {
-        const snapshot = message.snapshot;
-        // The first snapshot arrives before loading starts, without data yet
-        this.loaded ||=
-          !snapshot.loading && Boolean(snapshot.overview || snapshot.problem);
-        this.snapshot = snapshot;
+        this.snapshot = message.snapshot;
       }
     });
     ignoreRepeats(this);
@@ -380,39 +373,6 @@ class ApigeeDashboard extends LitElement {
             snapshot?.trusted && snapshot.organizations.length
               ? html`
                   <div class="field">
-                    <vscode-label for="organization">
-                      <span class="field-label">Organization</span>
-                    </vscode-label>
-                    <vscode-single-select
-                      id="organization"
-                      @change=${(event: Event) => {
-                        // Details belong to the organization they came from
-                        this.view = {
-                          ...this.view,
-                          detail: '',
-                          node: '',
-                          pinned: '',
-                        };
-                        vscode.setState(this.view);
-                        this.query = '';
-                        send({
-                          type: 'organization',
-                          name: (event.target as VscodeSingleSelect).value,
-                        });
-                      }}
-                    >
-                      ${snapshot.organizations.map(
-                        name => html`
-                          <vscode-option
-                            value=${name}
-                            ?selected=${name === snapshot.organization}
-                            >${name}</vscode-option
-                          >
-                        `,
-                      )}
-                    </vscode-single-select>
-                  </div>
-                  <div class="field">
                     <vscode-label for="environment">
                       <span class="field-label">Environment</span>
                     </vscode-label>
@@ -440,6 +400,7 @@ class ApigeeDashboard extends LitElement {
           }
         </div>
         <div class="session">
+          ${this.organizationContext(snapshot)}
           ${
             snapshot?.account
               ? html`<span
@@ -453,7 +414,7 @@ class ApigeeDashboard extends LitElement {
               : nothing
           }
           ${
-            snapshot?.trusted && snapshot.requested && this.loaded
+            snapshot?.trusted && snapshot.requested
               ? html`
                   <button
                     class="icon-button refresh"
@@ -472,6 +433,48 @@ class ApigeeDashboard extends LitElement {
         </div>
       </header>
     `;
+  }
+
+  private organizationContext(snapshot?: Snapshot) {
+    if (!snapshot?.trusted || !snapshot.organizations.length) return nothing;
+    const organization = snapshot.organization ?? snapshot.organizations[0];
+    return html`<span
+      class="organization-context"
+      data-tooltip=${`Organization: ${organization}`}
+    >
+      <vscode-icon
+        name="organization"
+        size="14"
+        aria-hidden="true"
+      ></vscode-icon>
+      ${
+        snapshot.organizations.length === 1
+          ? html`<span class="organization-name"
+              ><span class="sr-only">Organization: </span>${organization}</span
+            >`
+          : html`<select
+              class="organization-name"
+              aria-label="Organization"
+              @change=${(event: Event) => {
+                // Details belong to the organization they came from.
+                this.view = { ...this.view, detail: '', node: '', pinned: '' };
+                vscode.setState(this.view);
+                this.query = '';
+                send({
+                  type: 'organization',
+                  name: (event.currentTarget as HTMLSelectElement).value,
+                });
+              }}
+            >
+              ${snapshot.organizations.map(
+                name =>
+                  html`<option value=${name} .selected=${name === organization}>
+                    ${name}
+                  </option>`,
+              )}
+            </select>`
+      }
+    </span>`;
   }
 
   private body(snapshot: Snapshot) {
