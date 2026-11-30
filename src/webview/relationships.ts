@@ -632,7 +632,14 @@ function keysView(
             : 'No API products linked',
         ].filter(Boolean);
         return html`<li data-tooltip=${more.join('\n')}>
-          ${statusIcon(signs[state.sign])}<span>${state.name}</span>
+          <span
+            class="sign"
+            role="img"
+            aria-label=${state.label}
+            data-tooltip=${state.label}
+            >${statusIcon(signs[state.sign])}</span
+          >
+          <span>${state.name}</span>
           ${
             key.hint
               ? html`<button
@@ -645,7 +652,6 @@ function keysView(
                 </button>`
               : nothing
           }
-          <span class="muted">${state.label}</span>
           <span class="sr-only">${more.join('. ')}</span>
         </li>`;
       })}
