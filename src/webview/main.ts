@@ -56,6 +56,8 @@ type ViewState = DeploymentView & {
   node: string;
   /** The node whose chain stays shown in the Relationships tab, or empty. */
   pinned: string;
+  /** Percentage of the custom attributes table used for the name column. */
+  attributeNameWidth?: number;
 };
 
 // The index of the Relationships tab
@@ -177,6 +179,8 @@ class ApigeeDashboard extends LitElement {
     },
     findKey: key => send({ type: 'findKey', key }),
     copyKey: (app, key) => send({ type: 'copyKey', app, key }),
+    resizeAttributes: attributeNameWidth =>
+      this.setView({ attributeNameWidth }),
     rove: (column, node) => {
       if (this.roving[column] !== node) {
         this.roving = { ...this.roving, [column]: node };
@@ -554,6 +558,7 @@ class ApigeeDashboard extends LitElement {
                     query: this.query,
                     missingKey: this.missingKey,
                     roving: this.roving,
+                    attributeNameWidth: this.view.attributeNameWidth,
                   },
                   this.relationshipActions,
                 )

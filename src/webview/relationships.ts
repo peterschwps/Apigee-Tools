@@ -3,7 +3,14 @@
 // the chosen node beside them.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing, svg, type TemplateResult } from 'lit';
-import type { App, FlowHookPoint, Relationships, Row } from '../protocol';
+import { ref } from 'lit/directives/ref.js';
+import type {
+  App,
+  Attribute,
+  FlowHookPoint,
+  Relationships,
+  Row,
+} from '../protocol';
 import {
   checking,
   signs,
@@ -29,7 +36,7 @@ import {
   type Layout,
 } from './graph';
 
-/** The state of the tab; only `node` and `pinned` are kept with the view. */
+/** The selection, filters, and attribute column width of the tab. */
 export type RelationshipState = {
   environment: string;
   /** The chosen node, or empty. */
@@ -42,6 +49,7 @@ export type RelationshipState = {
   missingKey: boolean;
   /** The node of each column that keyboard focus enters it at. */
   roving: Partial<Record<Column, string>>;
+  attributeNameWidth?: number;
 };
 
 export type RelationshipActions = {
@@ -53,6 +61,7 @@ export type RelationshipActions = {
   setQuery(query: string): void;
   findKey(key: string): void;
   copyKey(app: string, key: number): void;
+  resizeAttributes(width: number): void;
   rove(column: Column, node: string): void;
   openDetails(row: Row): void;
 };
@@ -493,6 +502,9 @@ function details(
   `;
   const kind =
     node.owner?.kind === 'appGroup' ? 'App Group' : singular[node.column];
+  const details = facts(node, state);
+  const attributes =
+    node.app?.attributes ?? node.owner?.attributes ?? node.product?.attributes;
 
   // Neighbors by column; a shared flow lists its flow hooks instead of every proxy
   const neighbors = new Map<Column, { node: GraphNode; note?: string }[]>();
@@ -535,7 +547,21 @@ function details(
       <h3 tabindex="-1">${node.name}</h3>
     </div>
     <p class="muted">${kind}</p>
-    <dl class="facts">${facts(node, state)}</dl>
+    ${
+      details.length
+        ? html`<h4 class="group-title">${kind} Details</h4>
+            <dl class="facts">${details}</dl>`
+        : nothing
+    }
+    ${
+      attributes?.length
+        ? attributesTable(
+            attributes,
+            state.attributeNameWidth ?? 40,
+            actions.resizeAttributes,
+          )
+        : nothing
+    }
     ${
       node.app && node.keys?.length
         ? keysView(node.app, node.keys, actions)
@@ -609,6 +635,81 @@ function statusWithTooltip(sign: Sign, label: string): TemplateResult {
   >`;
 }
 
+function attributesTable(
+  attributes: readonly Attribute[],
+  nameWidth: number,
+  resize: (width: number) => void,
+): TemplateResult {
+  const min = 20;
+  const max = 80;
+  const setWidth = (width: number) => {
+    const next = Math.min(max, Math.max(min, Math.round(width)));
+    if (next !== nameWidth) resize(next);
+  };
+  return html`<h4 class="group-title" id="custom-attributes-title">
+      Custom Attributes
+    </h4>
+    <table class="custom-attributes" aria-labelledby="custom-attributes-title">
+      <colgroup>
+        <col
+          ${ref(element => {
+            (element as HTMLTableColElement | undefined)?.style.setProperty(
+              'width',
+              `${nameWidth}%`,
+            );
+          })}
+        />
+        <col />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">
+            Name
+            <span
+              class="attribute-resizer"
+              role="separator"
+              tabindex="0"
+              aria-label="Resize attribute columns"
+              aria-orientation="vertical"
+              aria-valuemin=${min}
+              aria-valuemax=${max}
+              aria-valuenow=${nameWidth}
+              aria-valuetext=${`Name column ${nameWidth}%`}
+              @pointerdown=${(event: PointerEvent) => {
+                if (!event.isPrimary || event.button !== 0) return;
+                const handle = event.currentTarget as HTMLElement;
+                handle.setPointerCapture(event.pointerId);
+              }}
+              @pointermove=${(event: PointerEvent) => {
+                const handle = event.currentTarget as HTMLElement;
+                if (!handle.hasPointerCapture(event.pointerId)) return;
+                const box = handle.closest('table')!.getBoundingClientRect();
+                if (box.width)
+                  setWidth(((event.clientX - box.left) / box.width) * 100);
+              }}
+              @keydown=${(event: KeyboardEvent) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+                  return;
+                event.preventDefault();
+                setWidth(nameWidth + (event.key === 'ArrowLeft' ? -5 : 5));
+              }}
+            ></span>
+          </th>
+          <th scope="col">Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${attributes.map(
+          ({ name, value }) =>
+            html`<tr>
+              <th scope="row">${name}</th>
+              <td>${value}</td>
+            </tr>`,
+        )}
+      </tbody>
+    </table>`;
+}
+
 /**
  * The API keys of an app, by their last four characters, each with its state
  * and a button that copies the full key, which only the extension knows.
@@ -670,30 +771,14 @@ function facts(node: GraphNode, state: RelationshipState): TemplateResult[] {
           html`<dt>${term}</dt>
             <dd>${value}</dd>`,
         ];
-  const attributes = (list: { name: string; value: string }[]) =>
-    list.length
-      ? fact(
-          'Attributes',
-          html`${list.map(
-            attribute =>
-              html`<div>
-                <span class="muted">${attribute.name}</span> ${attribute.value}
-              </div>`,
-          )}`,
-        )
-      : [];
   if (node.owner) {
     return [
       ...fact('Name', node.owner.displayName),
       ...fact('Created', date(node.owner.createdAt)),
-      ...attributes(node.owner.attributes),
     ];
   }
   if (node.app) {
-    return [
-      ...fact('Created', date(node.app.createdAt)),
-      ...attributes(node.app.attributes),
-    ];
+    return fact('Created', date(node.app.createdAt));
   }
   if (node.product) {
     const product = node.product;
@@ -712,7 +797,6 @@ function facts(node: GraphNode, state: RelationshipState): TemplateResult[] {
         product.environments.length ? product.environments.join(', ') : 'All',
       ),
       ...fact('Quota', product.quota),
-      ...attributes(product.attributes),
     ];
   }
   if (node.hooks?.length) {
