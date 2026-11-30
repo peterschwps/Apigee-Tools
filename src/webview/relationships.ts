@@ -91,7 +91,7 @@ export const hookNames: Readonly<Record<FlowHookPoint, string>> = {
   PostProxyFlowHook: 'Post-Proxy',
 };
 
-// Entries per group in the side panel
+// Entries per group in the side panel's search results and overview
 const listLimit = 50;
 
 let cache: { key: readonly unknown[]; value: Prepared } | undefined;
@@ -583,18 +583,13 @@ function details(
       return html`
         <h4 class="group-title">${titles[column]}</h4>
         <ul class="relation-list">
-          ${list.slice(0, listLimit).map(({ node: other, note }) => {
+          ${list.map(({ node: other, note }) => {
             const status = live(other);
             return html`<li>
               ${statusWithTooltip(status.sign, status.label)} ${link(other)}
               ${note ? html`<span class="muted">${note}</span>` : nothing}
             </li>`;
           })}
-          ${
-            list.length > listLimit
-              ? html`<li class="muted">+${list.length - listLimit} more</li>`
-              : nothing
-          }
         </ul>
       `;
     })}
@@ -603,21 +598,19 @@ function details(
         ? html`
             <h4 class="group-title">Findings in This Chain</h4>
             <ul class="relation-list">
-              ${chain
-                .slice(0, listLimit)
-                .map(
-                  ({ node: other, finding }) =>
-                    html`<li>
-                      ${statusIcon(toneSign(finding.tone))}
-                      ${
-                        other === node
-                          ? html`<span class="fill">${finding.text}</span>`
-                          : html`${link(other)}<span class="muted"
-                                >${finding.text}</span
-                              >`
-                      }
-                    </li>`,
-                )}
+              ${chain.map(
+                ({ node: other, finding }) =>
+                  html`<li>
+                    ${statusIcon(toneSign(finding.tone))}
+                    ${
+                      other === node
+                        ? html`<span class="fill">${finding.text}</span>`
+                        : html`${link(other)}<span class="muted"
+                              >${finding.text}</span
+                            >`
+                    }
+                  </li>`,
+              )}
             </ul>
           `
         : nothing
