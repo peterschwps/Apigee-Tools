@@ -11,7 +11,10 @@ import {
   jsonError,
   mapNameError,
   normalizeValue,
+  describeValue,
+  pemInfo,
   policyUse,
+  repairPem,
   valueFormat,
 } from '../src/kvm';
 
@@ -309,4 +312,123 @@ test('a policy without names uses kvmap, the environment, and 300 s', () => {
     undefined,
   );
   assert.equal(policyUse('<AssignMessage name="AM"/>'), undefined);
+});
+
+// A self-signed EC certificate for partner.example.com, valid from
+// 2026-12-01 until 2036-11-28, and its public key
+const certificate = `-----BEGIN CERTIFICATE-----
+MIICRTCCAeoCCQD1x9QtpjKDhjAKBggqhkjOPQQDAjAwMRwwGgYDVQQDDBNwYXJ0
+bmVyLmV4YW1wbGUuY29tMRAwDgYDVQQKDAdFeGFtcGxlMB4XDTI2MTIwMTE2NDc0
+NloXDTM2MTEyODE2NDc0NlowMDEcMBoGA1UEAwwTcGFydG5lci5leGFtcGxlLmNv
+bTEQMA4GA1UECgwHRXhhbXBsZTCCAUswggEDBgcqhkjOPQIBMIH3AgEBMCwGByqG
+SM49AQECIQD/////AAAAAQAAAAAAAAAAAAAAAP///////////////zBbBCD/////
+AAAAAQAAAAAAAAAAAAAAAP///////////////AQgWsY12Ko6k+ez671VdpiGvGUd
+BrDMU7D2O848PifSYEsDFQDEnTYIhucEk2pmeOETnSa3gZ9+kARBBGsX0fLhLEJH
++Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7O
+y7ZAaDe/UfUCIQD/////AAAAAP//////////vOb6racXnoTzucrC/GMlUQIBAQNC
+AATm2KiahAoO/8rcr1Nwqz16C1Qh9kRhyUkDiVIgdW8nU1ZmO46TKum2+xXubVSS
+PClGZT6NHd3LNL/BZNaorWCmMAoGCCqGSM49BAMCA0kAMEYCIQC9oImN23FgxIBf
+WTttZ0mA6f8X3alXiYqDvwOhMGpecAIhAMbRQJiMfliAHCVHb9debq10jsaIhMlX
+DSwfb48jmxPw
+-----END CERTIFICATE-----`;
+const publicKey = `-----BEGIN PUBLIC KEY-----
+MIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAABAAAA
+AAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA////
+///////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMVAMSd
+NgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5
+RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8AAAAA
+//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IABObYqJqECg7/ytyvU3CrPXoL
+VCH2RGHJSQOJUiB1bydTVmY7jpMq6bb7Fe5tVJI8KUZlPo0d3cs0v8Fk1qitYKY=
+-----END PUBLIC KEY-----`;
+const valid = Date.parse('2030-01-01');
+
+test('certificates tell their subject and expiry', () => {
+  const info = inspectValue('partner.cert', certificate, valid);
+  assert.equal(info.format, 'certificate');
+  assert.equal(info.secret, false);
+  assert.deepEqual(info.facts, [
+    'CN=partner.example.com, O=Example',
+    'Valid until 2036-11-28',
+  ]);
+  assert.equal(info.problem, undefined);
+  assert.deepEqual(
+    inspectValue('partner.cert', certificate, Date.parse('2036-11-20')).problem,
+    {
+      sign: 'warning',
+      message: 'The certificate expires in 9 days, on 2036-11-28.',
+    },
+  );
+  assert.deepEqual(
+    inspectValue('partner.cert', certificate, Date.parse('2037-01-01')).problem,
+    { sign: 'error', message: 'The certificate expired on 2036-11-28.' },
+  );
+  assert.deepEqual(inspectValue('jwt.key', publicKey, valid).facts, [
+    'EC prime256v1',
+  ]);
+});
+
+test('broken PEM layouts are recognized and repaired', () => {
+  const oneLine = certificate.replace(/\n/g, ' ');
+  const indented = certificate.replace(/^/gm, '    ');
+  const squeezed = certificate
+    .replace('-----BEGIN CERTIFICATE-----', '-----BEGINCERTIFICATE-----')
+    .replace('-----END CERTIFICATE-----', '-----ENDCERTIFICATE-----');
+  for (const broken of [oneLine, indented, squeezed]) {
+    assert.equal(pemInfo(broken).broken, true, broken);
+    assert.equal(
+      inspectValue('cert', broken, valid).problem?.message,
+      'The line breaks or headers of the PEM block are broken. Repair PEM in the editor fixes them.',
+    );
+    assert.equal(repairPem(broken), certificate);
+  }
+  assert.equal(pemInfo(certificate).broken, false);
+  assert.equal(
+    repairPem(`${certificate} ${publicKey}`),
+    `${certificate}\n${publicKey}`,
+  );
+  assert.deepEqual(
+    inspectValue(
+      'cert',
+      '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----',
+    ).problem,
+    { sign: 'warning', message: 'The PEM block cannot be read.' },
+  );
+});
+
+test('tokens and key sets tell their expiry and keys', () => {
+  const expired = inspectValue('token', jwt, Date.parse('2031-01-01'));
+  assert.deepEqual(expired.facts, ['Expires 2030-01-01']);
+  assert.deepEqual(expired.problem, {
+    sign: 'warning',
+    message: 'The token expired on 2030-01-01.',
+  });
+  assert.deepEqual(
+    inspectValue(
+      'keys',
+      '{"keys":[{"kty":"RSA","kid":"a"},{"kty":"EC","kid":"b"}]}',
+    ).facts,
+    ['2 keys: a, b'],
+  );
+});
+
+test('hovers describe certificates, tokens, and key sets', () => {
+  assert.equal(
+    describeValue(certificate, valid),
+    [
+      '**Certificate**',
+      'Subject: CN=partner.example.com, O=Example',
+      'Issuer: CN=partner.example.com, O=Example',
+      'Valid from 2026-12-01 until 2036-11-28 (2524 days left)',
+    ].join('\n\n'),
+  );
+  const token = describeValue(jwt, valid) ?? '';
+  assert.match(token, /^\*\*JWT\*\*\n\nExpires 2030-01-01T00:00:00Z/);
+  assert.match(token, /"sub": "shop"/);
+  assert.equal(
+    describeValue(
+      '{"keys":[{"kty":"RSA","kid":"a","alg":"RS256","use":"sig"}]}',
+    ),
+    '**JWKS** with 1 key\n\n- a, RSA, RS256, sig',
+  );
+  assert.equal(describeValue('{"a":1}'), undefined);
 });

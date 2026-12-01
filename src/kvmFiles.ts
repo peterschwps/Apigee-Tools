@@ -3,6 +3,7 @@
 import * as vscode from 'vscode';
 import { ApigeeError, type ApigeeClient } from './apigee';
 import { formatError, formatValue, normalizeValue, valueFormat } from './kvm';
+import { registerKvmInsights } from './kvmInsights';
 import type { KvmScope } from './protocol';
 
 export const kvmScheme = 'apigee-kvm';
@@ -443,6 +444,7 @@ export function registerKvmFiles(
     return true;
   }
 
+  registerKvmInsights(context, kvmScheme);
   context.subscriptions.push(
     fileChanged,
     entryChanged,

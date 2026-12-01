@@ -1,5 +1,11 @@
 // Values of key value map entries: what they hold, how they are formatted
 // for reading, and the compact form in which they are saved.
+import {
+  createPrivateKey,
+  createPublicKey,
+  X509Certificate,
+  type KeyObject,
+} from 'node:crypto';
 import type { ValueFormat } from './protocol';
 import { lineColumn, parseXml, rootElementName, type XmlNode } from './xml';
 
@@ -31,8 +37,22 @@ const secretName =
   /secret|passw(?:or)?d|pwd|token|api[-_.]?key|private|credential/i;
 const secretField = /"(?:private_key|client_secret|password|secret)"\s*:/;
 
-/** Tells what a value holds and whether it looks like a secret. */
-export function inspectValue(name: string, value: string): ValueInfo {
+/** Certificates this close to their end get a warning. */
+const expiringDays = 30;
+const day = 24 * 60 * 60 * 1000;
+
+/** A date as YYYY-MM-DD. */
+const dateOf = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/**
+ * Tells what a value holds and whether it looks like a secret. Certificates
+ * and tokens are judged by their dates as of `now`.
+ */
+export function inspectValue(
+  name: string,
+  value: string,
+  now = Date.now(),
+): ValueInfo {
   const format = valueFormat(value);
   const info: ValueInfo = { format, secret: false, facts: [] };
 
@@ -44,10 +64,20 @@ export function inspectValue(name: string, value: string): ValueInfo {
       info.secret = secretField.test(value) || secretName.test(name);
       break;
     }
-    case 'privateKey':
-    case 'jwt':
+    case 'jwt': {
       info.secret = true;
+      const expires = jwtInfo(value)?.expires;
+      if (expires !== undefined) {
+        info.facts.push(`Expires ${dateOf(expires)}`);
+        if (expires < now) {
+          info.problem = {
+            sign: 'warning',
+            message: `The token expired on ${dateOf(expires)}.`,
+          };
+        }
+      }
       break;
+    }
     case 'list':
       info.facts.push(`${listItems(value).length} items`);
       break;
@@ -59,16 +89,265 @@ export function inspectValue(name: string, value: string): ValueInfo {
         info.secret = secretName.test(name);
       }
       break;
-    case 'jwks':
+    case 'jwks': {
       // Private keys carry their private exponent or scalar as "d"
       info.secret = /"d"\s*:/.test(value) || secretName.test(name);
+      const keys = jwksKeys(value);
+      info.facts.push(
+        `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}${
+          keys.some(key => key.kid)
+            ? `: ${keys.map(key => key.kid ?? '?').join(', ')}`
+            : ''
+        }`,
+      );
       break;
-    case 'pem':
-      info.secret = secretName.test(name);
+    }
+    case 'certificate':
+    case 'publicKey':
+    case 'privateKey':
+    case 'pem': {
+      info.secret = format === 'privateKey' || secretName.test(name);
+      const pem = pemInfo(value);
+      const { certificate, key } = pem;
+      if (certificate) {
+        info.facts.push(
+          certificate.subject,
+          `Valid until ${dateOf(certificate.validTo)}`,
+        );
+        const left = Math.ceil((certificate.validTo - now) / day);
+        if (left < 0) {
+          info.problem = {
+            sign: 'error',
+            message: `The certificate expired on ${dateOf(certificate.validTo)}.`,
+          };
+        } else if (left <= expiringDays) {
+          info.problem = {
+            sign: 'warning',
+            message: `The certificate expires in ${left} ${left === 1 ? 'day' : 'days'}, on ${dateOf(certificate.validTo)}.`,
+          };
+        }
+      }
+      if (key) info.facts.push(key);
+      // A broken layout counts first: it keeps the value from working at all
+      if (pem.broken) {
+        info.problem = {
+          sign: 'warning',
+          message:
+            'The line breaks or headers of the PEM block are broken. Repair PEM in the editor fixes them.',
+        };
+      } else if (!certificate && !key && format !== 'pem') {
+        info.problem = {
+          sign: 'warning',
+          message: 'The PEM block cannot be read.',
+        };
+      }
       break;
+    }
   }
   return info;
 }
+
+/** What a PEM value holds, as Node's crypto reads it. */
+export type PemInfo = {
+  /** Whether the value reads only once its layout is repaired. */
+  broken: boolean;
+  certificate?: {
+    subject: string;
+    issuer: string;
+    validFrom: number;
+    validTo: number;
+  };
+  /** The kind and size of a key, such as "RSA 2048 bit". */
+  key?: string;
+};
+
+/**
+ * Rewrites PEM blocks in their standard layout: headers with a space, the
+ * Base64 in lines of 64 characters, no indentation. Legacy blocks with
+ * headers such as Proc-Type keep their layout.
+ */
+export function repairPem(text: string): string {
+  return text
+    .trim()
+    .replace(
+      /-----\s*BEGIN\s?([A-Z][A-Z0-9 ]*?)\s?-----([\s\S]*?)-----\s*END\s?[A-Z0-9 ]*?-----/g,
+      (block, label: string, body: string) => {
+        if (body.includes(':')) return block;
+        const lines = body.replace(/\s+/g, '').match(/.{1,64}/g) ?? [];
+        return [
+          `-----BEGIN ${label}-----`,
+          ...lines,
+          `-----END ${label}-----`,
+        ].join('\n');
+      },
+    )
+    .replace(/(-----END [A-Z0-9 ]+-----)\s+(?=-----BEGIN)/g, '$1\n');
+}
+
+/** Reads a certificate or key; a broken layout is repaired to read it. */
+export function pemInfo(text: string): PemInfo {
+  const original = text.trim().replace(/\r\n?/g, '\n');
+  const read = (pem: string): Omit<PemInfo, 'broken'> | undefined => {
+    const label = /-----BEGIN ([A-Z0-9 ]+)-----/.exec(pem)?.[1] ?? '';
+    try {
+      if (/CERTIFICATE$/.test(label)) {
+        const certificate = new X509Certificate(pem);
+        return {
+          certificate: {
+            subject: certificate.subject.replace(/\n/g, ', '),
+            issuer: certificate.issuer.replace(/\n/g, ', '),
+            validFrom: Date.parse(certificate.validFrom),
+            validTo: Date.parse(certificate.validTo),
+          },
+        };
+      }
+      if (/PRIVATE KEY$/.test(label))
+        return { key: keyOf(createPrivateKey(pem)) };
+      if (/PUBLIC KEY$/.test(label))
+        return { key: keyOf(createPublicKey(pem)) };
+    } catch (error) {
+      // Encrypted keys need their passphrase, which Apigee has
+      if (/PRIVATE KEY$/.test(label) && /passphrase/i.test(String(error))) {
+        return { key: 'Encrypted' };
+      }
+    }
+    return undefined;
+  };
+  // Indentation and a header without its space fail in Apigee, even where
+  // Node reads them
+  const misshapen =
+    /^[ \t]+\S/m.test(original) || /-----\s*(?:BEGIN|END)[A-Z]/.test(original);
+  const direct = misshapen ? undefined : read(original);
+  if (direct) return { broken: false, ...direct };
+  const repaired = read(repairPem(original));
+  return repaired ? { broken: true, ...repaired } : { broken: misshapen };
+}
+
+/** The kind and size of a key, such as "RSA 2048 bit" or "EC prime256v1". */
+function keyOf(key: KeyObject): string {
+  const type = (key.asymmetricKeyType ?? 'unknown').toUpperCase();
+  const details = key.asymmetricKeyDetails;
+  if (details?.modulusLength) return `${type} ${details.modulusLength} bit`;
+  return details?.namedCurve ? `${type} ${details.namedCurve}` : type;
+}
+
+/** The decoded parts of a JWT, with the expiry in milliseconds. */
+export function jwtInfo(text: string):
+  | {
+      header: Record<string, unknown>;
+      payload?: Record<string, unknown>;
+      expires?: number;
+    }
+  | undefined {
+  const value = text.trim();
+  const header = jwtHeader(value);
+  if (!header) return undefined;
+  try {
+    const payload = JSON.parse(
+      Buffer.from(value.split('.')[1], 'base64url').toString('utf8'),
+    ) as unknown;
+    if (typeof payload !== 'object' || payload === null) return { header };
+    const claims = payload as Record<string, unknown>;
+    return {
+      header,
+      payload: claims,
+      ...(typeof claims.exp === 'number' && { expires: claims.exp * 1000 }),
+    };
+  } catch {
+    return { header };
+  }
+}
+
+/** The keys of a JWKS by their id, type, algorithm, and use. */
+export function jwksKeys(
+  text: string,
+): { kid?: string; kty?: string; alg?: string; use?: string }[] {
+  try {
+    const keys = (JSON.parse(text) as { keys?: unknown }).keys;
+    if (!Array.isArray(keys)) return [];
+    const field = (key: unknown, name: string) => {
+      const item = (key as Record<string, unknown>)[name];
+      return typeof item === 'string' ? item : undefined;
+    };
+    return keys.map(key => ({
+      kid: field(key, 'kid'),
+      kty: field(key, 'kty'),
+      alg: field(key, 'alg'),
+      use: field(key, 'use'),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Describes a certificate, key, JWT, or JWKS for a hover, in Markdown; other
+ * values have no description.
+ */
+export function describeValue(
+  value: string,
+  now = Date.now(),
+): string | undefined {
+  const format = valueFormat(value);
+  const lines: string[] = [];
+  if (format === 'jwt') {
+    const token = jwtInfo(value);
+    if (!token) return undefined;
+    lines.push('**JWT**');
+    if (token.expires !== undefined) {
+      lines.push(
+        `${token.expires < now ? 'Expired' : 'Expires'} ${new Date(token.expires).toISOString().replace('.000Z', 'Z')}`,
+      );
+    }
+    lines.push('Header:', fence(token.header));
+    if (token.payload) lines.push('Payload:', fence(token.payload));
+    return lines.join('\n\n');
+  }
+  if (format === 'jwks') {
+    const keys = jwksKeys(value);
+    lines.push(
+      `**JWKS** with ${keys.length} ${keys.length === 1 ? 'key' : 'keys'}`,
+    );
+    lines.push(
+      keys
+        .map(
+          key =>
+            `- ${[key.kid ?? 'no kid', key.kty, key.alg, key.use].filter(Boolean).join(', ')}`,
+        )
+        .join('\n'),
+    );
+    return lines.join('\n\n');
+  }
+  if (!['certificate', 'publicKey', 'privateKey', 'pem'].includes(format)) {
+    return undefined;
+  }
+  const pem = pemInfo(value);
+  const titles: Partial<Record<ValueFormat, string>> = {
+    certificate: 'Certificate',
+    publicKey: 'Public Key',
+    privateKey: 'Private Key',
+  };
+  lines.push(
+    `**${titles[format] ?? 'PEM'}**${pem.broken ? ' (layout broken)' : ''}`,
+  );
+  if (pem.certificate) {
+    const { subject, issuer, validFrom, validTo } = pem.certificate;
+    const left = Math.ceil((validTo - now) / day);
+    lines.push(
+      `Subject: ${subject}`,
+      `Issuer: ${issuer}`,
+      `Valid from ${dateOf(validFrom)} until ${dateOf(validTo)} (${
+        left < 0 ? `expired ${-left} days ago` : `${left} days left`
+      })`,
+    );
+  }
+  if (pem.key) lines.push(`Key: ${pem.key}`);
+  return lines.join('\n\n');
+}
+
+/** A JSON object as a Markdown code block. */
+const fence = (value: unknown) =>
+  `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
 
 /** Recognizes the format of a value. */
 export function valueFormat(value: string): ValueFormat {
