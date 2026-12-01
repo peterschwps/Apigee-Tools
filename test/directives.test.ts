@@ -21,11 +21,15 @@ function rules(xml: string): string[] {
   return lint(xml, policyFile, specs).map(issue => issue.rule);
 }
 
-test('directive suppresses the listed rule on the following line', () => {
+test('directive suppresses the listed rules on the following line and keeps others', () => {
   assert.deepEqual(rules(raiseFault('<Properties/>')), ['AX101']);
   assert.deepEqual(
     rules(raiseFault('<!-- apigee-tools disable=AX101 -->', '<Properties/>')),
     [],
+  );
+  assert.deepEqual(
+    rules(raiseFault('<!-- apigee-tools disable=AX103 -->', '<Properties/>')),
+    ['AX101'],
   );
 });
 
@@ -35,13 +39,6 @@ test('directive accepts several IDs, spacing, and lowercase', () => {
     '<Properties/><Bogus/><DisplayName bogus="1">RF</DisplayName>',
   );
   assert.deepEqual(rules(xml), []);
-});
-
-test('directive keeps other rules on the same line', () => {
-  assert.deepEqual(
-    rules(raiseFault('<!-- apigee-tools disable=AX103 -->', '<Properties/>')),
-    ['AX101'],
-  );
 });
 
 test('directive applies only to the line after the comment ends', () => {

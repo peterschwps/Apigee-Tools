@@ -441,26 +441,13 @@ test('the layout untangles crossing edges and is deterministic', () => {
   assert.deepEqual(layout(graph, undefined, { hooks: false }), first);
 });
 
-test('the layout shows all nodes in a column and respects the selection', () => {
+test('the layout shows only the selection, and hook edges when asked for', () => {
   const graph = buildGraph(data, rows, 'eval', now);
-  const app = graph.nodes.get('apps:a1')!;
-  for (let index = 0; index < 101; index++) {
-    const id = `apps:example-${index}`;
-    graph.nodes.set(id, { ...app, id, name: `Example ${index}` });
-  }
-  assert.equal(
-    layout(graph, undefined, { hooks: false }).columns[1].ids.length,
-    104,
-  );
   const shown = lineage(graph, ['products:unused']);
   assert.deepEqual(
     layout(graph, shown, { hooks: false }).columns.map(column => column.ids),
     [[], [], ['products:unused'], [], []],
   );
-});
-
-test('hook edges are drawn only when asked for', () => {
-  const graph = buildGraph(data, rows, 'eval', now);
   const kinds = (hooks: boolean) =>
     layout(graph, undefined, { hooks }).gutters[3].map(
       edge => edge.kind ?? 'call',

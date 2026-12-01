@@ -18,19 +18,17 @@ function firstIssue(xml: string) {
   return issue;
 }
 
-test('closestValue corrects typos, transpositions, and case', () => {
+test('closestValue suggests only a single close value', () => {
   assert.equal(closestValue('flase', ['true', 'false']), 'false');
   assert.equal(closestValue('tru', ['true', 'false']), 'true');
   assert.equal(closestValue('TRUE', ['true', 'false']), 'true');
   assert.equal(closestValue('requst', ['request', 'response']), 'request');
-});
 
-test('closestValue gives up on distant or ambiguous values', () => {
+  // Distant or equally close values get none
   assert.equal(closestValue('yes', ['true', 'false']), undefined);
   assert.equal(closestValue('px', ['ps', 'pm']), undefined);
-});
 
-test('closestValue compares normalized values', () => {
+  // Values compare in a normalized form
   const withoutHyphens = (text: string) => text.replace(/-/g, '');
   assert.equal(
     closestValue(
@@ -42,21 +40,18 @@ test('closestValue compares normalized values', () => {
   );
 });
 
-test('AX105 carries a replacement and names it in the message', () => {
-  const issue = firstIssue(
+test('AX105 names the closest value as replacement, and none for distant values', () => {
+  const close = firstIssue(
     '<FlowCallout name="FC-Test" enabled="flase"><SharedFlowBundle>s</SharedFlowBundle></FlowCallout>',
   );
-  assert.equal(issue.rule, 'AX105');
-  assert.equal(issue.replacement, 'false');
-  assert.match(issue.message, /Did you mean "false"\?$/);
-});
-
-test('AX105 has no replacement for distant values', () => {
-  const issue = firstIssue(
+  assert.equal(close.rule, 'AX105');
+  assert.equal(close.replacement, 'false');
+  assert.match(close.message, /Did you mean "false"\?$/);
+  const distant = firstIssue(
     '<FlowCallout name="FC-Test" enabled="yes"><SharedFlowBundle>s</SharedFlowBundle></FlowCallout>',
   );
-  assert.equal(issue.replacement, undefined);
-  assert.equal(issue.message, 'Expected one of: true, false.');
+  assert.equal(distant.replacement, undefined);
+  assert.equal(distant.message, 'Expected one of: true, false.');
 });
 
 test('disable edit inserts an indented directive that suppresses the issue', () => {

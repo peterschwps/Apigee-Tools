@@ -175,21 +175,18 @@ test('cli --ignore takes precedence over --only', async () => {
   assert.deepEqual(result.out, []);
 });
 
-test('cli --only without rule IDs exits 2', async () => {
-  const result = await capture(['--only', ' , ']);
-  assert.equal(result.code, 2);
-  assert.match(result.err[0], /^Provide at least one rule ID with --only\./);
-});
-
 test('cli lints an explicitly given file', async () => {
   assert.equal((await capture([invalidPolicy])).code, 1);
 });
 
-test('cli exits 2 for unreadable paths and invalid options', async () => {
+test('cli exits 2 for invalid options, an empty --only, and unreadable paths', async () => {
   const missing = await capture([path.join(workspace, 'missing')]);
   assert.equal(missing.code, 2);
   assert.match(missing.err[0], /^Cannot read /);
   assert.equal((await capture(['--bogus'])).code, 2);
+  const only = await capture(['--only', ' , ']);
+  assert.equal(only.code, 2);
+  assert.match(only.err[0], /^Provide at least one rule ID with --only\./);
 });
 
 test('cli --help prints usage', async () => {

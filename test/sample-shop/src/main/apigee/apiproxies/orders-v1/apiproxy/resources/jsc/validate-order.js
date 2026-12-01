@@ -1,6 +1,7 @@
 // Checks a new order before it reaches the order service. Sets order.valid
 // to "true" or "false" and, for an invalid order, order.error.
-var maxItems = parseInt(context.getVariable('private.orders.max_items'), 10) || 50;
+var maxItems =
+  parseInt(context.getVariable('private.orders.max_items'), 10) || 50;
 
 var order = null;
 try {

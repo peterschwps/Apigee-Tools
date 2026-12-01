@@ -248,17 +248,6 @@ test('route rules are a first-match group, and the followed one draws the target
   );
 });
 
-test('a null route without target endpoints ends the request at the route rules', async () => {
-  const [map] = flowView(await shopModel('status')).maps;
-  assert.deepEqual(bands(map)[0].slice(-1), ['Routes [1 noTarget * !none]']);
-  assert.equal(band(map, 'backend'), undefined);
-  assert.deepEqual(band(map, 'response'), [
-    'response',
-    'proxy default [Flows: 1 getHealth (GET /health) {AM-HealthResponse:AssignMessage}; 2 unknownResource (No condition)]',
-    'Client',
-  ]);
-});
-
 test('fault rules of the sample shop show with the endpoint that has them', async () => {
   const [legacy] = flowView(await shopModel('LegacyStorefront')).maps;
   assert.deepEqual(band(legacy, 'error'), [

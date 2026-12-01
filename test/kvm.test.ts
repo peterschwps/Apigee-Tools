@@ -203,7 +203,7 @@ test('saved values are compact and end without a line break', () => {
   });
 });
 
-test('broken JSON and XML meant as XML are refused', () => {
+test('values Apigee cannot keep are refused', () => {
   assert.deepEqual(normalizeValue('{\n  "a": 1,\n}'), {
     error: 'Invalid JSON at line 3, column 1.',
   });
@@ -219,9 +219,8 @@ test('broken JSON and XML meant as XML are refused', () => {
   assert.deepEqual(normalizeValue('<p>Hello<br></p>'), {
     value: '<p>Hello<br></p>',
   });
-});
 
-test('values above 10 KB are refused', () => {
+  // At most 10 KB
   const result = normalizeValue('x'.repeat(10 * 1024 + 1));
   assert.deepEqual(result, {
     error: 'The value has 10.0 KB; Apigee keeps at most 10 KB.',

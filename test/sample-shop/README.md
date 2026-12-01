@@ -8,17 +8,17 @@ The layout follows Cloud Code: proxies in `src/main/apigee/apiproxies`, shared f
 
 Each deliberate finding has a comment such as `<!-- expect AX101: … -->` on the line above it. `npm test` checks that the CLI reports exactly these findings, so all other files must stay clean.
 
-| Bundle | Findings | What it shows |
-| --- | --- | --- |
-| customers | AX101, AX103 | Typos in an element and an attribute name, which Apigee accepts silently |
-| admin | AX102 | A second `<BasePath>` outside `<HTTPProxyConnection>`; the deployment fails |
-| shipping | AX104, AX106, AX110 ×2 | SpikeArrest without `Rate`, a `Rate` of "fast" that makes the deployment fail, `UseEffectiveCount` false, and `ExclusiveCache` |
-| cart | AX107 | Two flows with the same name |
-| inventory-soap | AX109 | An XSD that only the eval environment provides |
-| partner-gateway | AX111 | A route rule to a target endpoint that does not exist |
-| LegacyStorefront | AX112, AX113 | An Edge-style manifest that names a deleted policy and a policy name without prefix; a second one is suppressed with `apigee-tools disable` |
-| reviews | AX001, AX105, AX108, AX114 | Work in progress that Apigee would reject; AX105 offers a "Did you mean" fix |
-| audit-draft | AX108 | A draft shared flow without descriptor whose step names an audit policy that is not written yet |
+| Bundle           | Findings                   | What it shows                                                                                                                               |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| customers        | AX101, AX103               | Typos in an element and an attribute name, which Apigee accepts silently                                                                    |
+| admin            | AX102                      | A second `<BasePath>` outside `<HTTPProxyConnection>`; the deployment fails                                                                 |
+| shipping         | AX104, AX106, AX110 ×2     | SpikeArrest without `Rate`, a `Rate` of "fast" that makes the deployment fail, `UseEffectiveCount` false, and `ExclusiveCache`              |
+| cart             | AX107                      | Two flows with the same name                                                                                                                |
+| inventory-soap   | AX109                      | An XSD that only the eval environment provides                                                                                              |
+| partner-gateway  | AX111                      | A route rule to a target endpoint that does not exist                                                                                       |
+| LegacyStorefront | AX112, AX113               | An Edge-style manifest that names a deleted policy and a policy name without prefix; a second one is suppressed with `apigee-tools disable` |
+| reviews          | AX001, AX105, AX108, AX114 | Work in progress that Apigee would reject; AX105 offers a "Did you mean" fix                                                                |
+| audit-draft      | AX108                      | A draft shared flow without descriptor whose step names an audit policy that is not written yet                                             |
 
 inventory-soap also has a policy with a byte order mark and CRLF line endings and an ISO-8859-1 XSL file. Neither may show as a difference from the deployed revision.
 
@@ -26,19 +26,19 @@ inventory-soap also has a policy with a byte order mark and CRLF line endings an
 
 `npx tsx scripts/test-org.ts populate PROJECT_ID` deploys the shop, and `status` lists every deployment. The dashboard should show:
 
-| Bundle | eval | test |
-| --- | --- | --- |
-| catalog-v1, customers, cors, quota-per-app | Ready | Ready |
-| catalog-v2 | Revision 4, matches the local bundle | Revision 2, differs from the local bundle |
-| orders-v1 | Revision 2, matches | Revision 1; Compare shows one changed, one added and one removed file |
-| security-baseline | Revision 2, matches | Revision 1, differs |
-| status | Ready | Ready; the duplicate in `archive/` prevents any comparison |
-| payments, inventory-soap, partner-gateway, logging | Ready | Not deployed |
-| shipping | Failed: invalid SpikeArrest rate, the AX106 finding | Failed in the same way |
-| admin | Failed with a MarshalFailure, the AX102 finding | Not deployed |
-| LegacyStorefront | Not deployed | Ready |
-| cart | Not deployed | Not deployed |
-| reviews, audit-draft | Only in the workspace | |
+| Bundle                                             | eval                                                | test                                                                  |
+| -------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------- |
+| catalog-v1, customers, cors, quota-per-app         | Ready                                               | Ready                                                                 |
+| catalog-v2                                         | Revision 4, matches the local bundle                | Revision 2, differs from the local bundle                             |
+| orders-v1                                          | Revision 2, matches                                 | Revision 1; Compare shows one changed, one added and one removed file |
+| security-baseline                                  | Revision 2, matches                                 | Revision 1, differs                                                   |
+| status                                             | Ready                                               | Ready; the duplicate in `archive/` prevents any comparison            |
+| payments, inventory-soap, partner-gateway, logging | Ready                                               | Not deployed                                                          |
+| shipping                                           | Failed: invalid SpikeArrest rate, the AX106 finding | Failed in the same way                                                |
+| admin                                              | Failed with a MarshalFailure, the AX102 finding     | Not deployed                                                          |
+| LegacyStorefront                                   | Not deployed                                        | Ready                                                                 |
+| cart                                               | Not deployed                                        | Not deployed                                                          |
+| reviews, audit-draft                               | Only in the workspace                               |                                                                       |
 
 A newly provisioned evaluation organization also contains Google's `hello-world` proxy. It is not part of the shop and appears without a local bundle.
 

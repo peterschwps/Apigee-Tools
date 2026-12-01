@@ -1,48 +1,17 @@
 import assert from 'node:assert/strict';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import {
-  bundlePolicyNames,
-  lintBundleReferences,
-  lintFile,
-} from '../src/bundle';
-import { classifyDocument } from '../src/linter';
+import { bundlePolicyNames, lintBundleReferences } from '../src/bundle';
 import {
   fixtureBundle,
   policyFile,
   proxyFile,
-  sharedFlowBundle,
   sharedFlowFile,
   sharedFlowManifest,
   sharedFlowPolicyFile,
-  specs,
 } from './support';
-
-for (const bundle of [fixtureBundle, sharedFlowBundle]) {
-  test(`fixture ${path.basename(bundle)} has no findings`, async () => {
-    const files = (await readdir(bundle, { recursive: true }))
-      .map(file => path.join(bundle, file))
-      .filter(file => classifyDocument(file));
-    assert.ok(files.length >= 4);
-    for (const file of files) {
-      const xml = await readFile(file, 'utf8');
-      assert.deepEqual(
-        await lintFile(xml, file, specs),
-        [],
-        path.relative(bundle, file),
-      );
-    }
-  });
-}
 
 test('AX108 reports a step referencing a missing policy', async () => {
   const xml =

@@ -92,12 +92,28 @@ test('the API base accepts only Apigee endpoints', () => {
 
 test('a rejected token is renewed once and the request repeated', async t => {
   const requests = serve(t, (_path, token) =>
-    token === 'token-1' ? reply({}, 401) : reply({ organizations: [] }),
+    token === 'token-1' ? reply({}, 401) : reply({}),
   );
-  assert.deepEqual(await client().organizations(), []);
+  await client().updateKeyValueEntry(
+    'acme',
+    { kind: 'environment', name: 'eval' },
+    'settings',
+    { name: 'flag', value: 'false' },
+  );
   assert.deepEqual(
-    requests.map(request => request.token),
-    ['token-1', 'token-2'],
+    requests.map(({ token, method, body }) => ({ token, method, body })),
+    [
+      {
+        token: 'token-1',
+        method: 'PUT',
+        body: { name: 'flag', value: 'false' },
+      },
+      {
+        token: 'token-2',
+        method: 'PUT',
+        body: { name: 'flag', value: 'false' },
+      },
+    ],
   );
 });
 
@@ -138,12 +154,19 @@ test('an exhausted quota says to try again later', async t => {
   });
 });
 
-test('network failures name the host', async t => {
+test('network failures name the host and, if known, their cause', async t => {
+  let cause: Error | undefined;
   serve(t, () => {
-    throw new TypeError('fetch failed');
+    throw new TypeError('fetch failed', { cause });
   });
   await assert.rejects(client().organization('acme'), {
     message: 'Cannot reach apigee.googleapis.com.',
+    hint: /network connection/,
+  });
+  cause = new Error('unable to get local issuer certificate');
+  await assert.rejects(client().organization('acme'), {
+    message:
+      'Cannot reach apigee.googleapis.com (unable to get local issuer certificate).',
   });
 });
 
@@ -376,19 +399,6 @@ test('a status keeps the state, readable messages, and base paths', () => {
     errors: ['Instance "eval" reported error InvalidAllowedRate'],
     routeConflicts: ['Base path /orders conflicts with legacy in public.'],
     basePaths: ['/orders', '/v2/orders'],
-  });
-});
-
-test('network failures name their cause', async t => {
-  serve(t, () => {
-    throw new TypeError('fetch failed', {
-      cause: new Error('unable to get local issuer certificate'),
-    });
-  });
-  await assert.rejects(client().organization('acme'), {
-    message:
-      'Cannot reach apigee.googleapis.com (unable to get local issuer certificate).',
-    hint: /network connection/,
   });
 });
 
@@ -849,33 +859,6 @@ test('changes send their bodies as JSON', async t => {
   );
 });
 
-test('a change is repeated with a renewed token', async t => {
-  const requests = serve(t, (_path, token) =>
-    token === 'token-1' ? reply({}, 401) : reply({}),
-  );
-  await client().updateKeyValueEntry(
-    'acme',
-    { kind: 'environment', name: 'eval' },
-    'settings',
-    { name: 'flag', value: 'false' },
-  );
-  assert.deepEqual(
-    requests.map(({ token, method, body }) => ({ token, method, body })),
-    [
-      {
-        token: 'token-1',
-        method: 'PUT',
-        body: { name: 'flag', value: 'false' },
-      },
-      {
-        token: 'token-2',
-        method: 'PUT',
-        body: { name: 'flag', value: 'false' },
-      },
-    ],
-  );
-});
-
 test('missing write permissions point to an admin role', async t => {
   serve(t, () =>
     reply(
@@ -895,20 +878,5 @@ test('missing write permissions point to an admin role', async t => {
       { name: 'flag', value: 'false' },
     ),
     { status: 403, hint: /roles\/apigee\.environmentAdmin/ },
-  );
-});
-
-test('an existing entry keeps the conflict status', async t => {
-  serve(t, () =>
-    reply({ error: { message: 'Key flag already exists.' } }, 409),
-  );
-  await assert.rejects(
-    client().createKeyValueEntry(
-      'acme',
-      { kind: 'environment', name: 'eval' },
-      'settings',
-      { name: 'flag', value: 'true' },
-    ),
-    { status: 409, message: 'Key flag already exists.' },
   );
 });

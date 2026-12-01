@@ -143,7 +143,7 @@ async function quickFix(
 
 const tests: [string, () => Promise<void>][] = [
   [
-    'reports AX105 as an error with a documentation link',
+    'reports AX105 as an error with a documentation link and fixes it',
     async () => {
       const document = await open('apiproxy', 'policies', 'FC-Typo.xml');
       const diagnostic = await waitFor('AX105', () =>
@@ -157,15 +157,8 @@ const tests: [string, () => Promise<void>][] = [
           ? diagnostic.code.target.toString()
           : '';
       assert.match(target, /^https:\/\/docs\.cloud\.google\.com\/apigee\//);
-    },
-  ],
-  [
-    'quick fix replaces a mistyped enum value',
-    async () => {
-      const document = await open('apiproxy', 'policies', 'FC-Typo.xml');
-      const diagnostic = await waitFor('AX105', () =>
-        linterDiagnostic(document.uri, 'AX105'),
-      );
+
+      // The quick fix replaces the mistyped value
       const action = await quickFix(document, diagnostic, 'Change to "false"');
       assert.ok(await vscode.workspace.applyEdit(action.edit!));
       assert.match(document.getText(), /enabled="false"/);

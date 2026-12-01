@@ -76,30 +76,13 @@ test('a step names its policy, and a policy file defines it', async () => {
   );
 });
 
-test('go to definition leads from a step to its policy', async () => {
+test('steps and their policies lead to each other', async () => {
   const step = await symbolIn(proxy, 'SA-Limit</Name>', 'proxyEndpoint');
   const places = await findDefinitions(step!, proxy, workspaceOf());
   assert.deepEqual(
     places.map(place => at(place, fixtureBundle)),
     ['policies/SA-Limit.xml:2:19'],
   );
-});
-
-test('go to definition leads from a route rule to its target endpoint', async () => {
-  const route = await symbolIn(
-    proxy,
-    'default</TargetEndpoint>',
-    'proxyEndpoint',
-  );
-  assert.equal(route?.kind, 'targetEndpoint');
-  const places = await findDefinitions(route!, proxy, workspaceOf());
-  assert.deepEqual(
-    places.map(place => at(place, fixtureBundle)),
-    ['targets/default.xml:1:22'],
-  );
-});
-
-test('find references lists the steps that run a policy', async () => {
   const definition = await symbolIn(limitPolicy, 'SA-Limit"', 'policy');
   const references = await findReferences(
     definition!,
@@ -120,7 +103,18 @@ test('find references lists the steps that run a policy', async () => {
   assert.equal(withDefinition.length, 2);
 });
 
-test('find references lists the route rules of a target endpoint', async () => {
+test('route rules and their target endpoints lead to each other', async () => {
+  const route = await symbolIn(
+    proxy,
+    'default</TargetEndpoint>',
+    'proxyEndpoint',
+  );
+  assert.equal(route?.kind, 'targetEndpoint');
+  const places = await findDefinitions(route!, proxy, workspaceOf());
+  assert.deepEqual(
+    places.map(place => at(place, fixtureBundle)),
+    ['targets/default.xml:1:22'],
+  );
   const definition = await symbolIn(target, 'default"', 'targetEndpoint');
   const references = await findReferences(
     definition!,
