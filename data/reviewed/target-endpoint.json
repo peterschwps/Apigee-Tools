@@ -10,6 +10,7 @@
       "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/api-proxy-configuration-reference#targetendpoint-targetendpointconfigurationelements",
       "attributes": { "name": { "kind": "format", "required": true, "format": "Use only letters, digits, periods, underscores, hyphens, dollar signs, spaces, and percent signs.", "pattern": "^[A-Za-z0-9._$ %\\-]+$" } },
       "children": ["Description", "PreFlow", "Flows", "PostFlow", "EventFlow", "HTTPTargetConnection", "LocalTargetConnection", "ScriptTarget", "FaultRules", "DefaultFaultRule"],
+      "singleChildren": ["DefaultFaultRule"],
       "childGroups": [{ "children": ["HTTPTargetConnection", "LocalTargetConnection", "ScriptTarget"], "max": 1, "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/api-proxy-configuration-reference#targetendpoint-targetendpointconfigurationelements" }]
     },
     { "path": "/TargetEndpoint/Description", "complete": true, "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/api-proxy-configuration-reference", "text": { "kind": "free" } },
