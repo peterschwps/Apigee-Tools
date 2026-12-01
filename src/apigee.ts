@@ -7,6 +7,7 @@ import type {
   FlowHookPoint,
   KeyRef,
   Kind,
+  KvmScope,
   Overview,
   Owner,
   Product,
@@ -133,6 +134,16 @@ export type DeploymentStatus = {
   }[];
 };
 
+/** A key value map; Apigee X encrypts every map, masked ones hide values. */
+export type KeyValueMap = {
+  name: string;
+  encrypted?: boolean;
+  maskedValues?: boolean;
+};
+
+/** An entry of a key value map. */
+export type KeyValueEntry = { name: string; value: string };
+
 export type ApigeeClient = ReturnType<typeof apigeeClient>;
 
 const timeoutMs = 30_000;
@@ -147,6 +158,10 @@ const hints: Readonly<Record<number, string>> = {
   403: 'Reading Apigee needs a role such as Apigee Read-only Admin (roles/apigee.readOnlyAdmin).',
   429: 'The Apigee API quota is used up for the moment. Try again in a minute.',
 };
+
+// Changes need more than the read-only role
+const writeHint =
+  'Changing key value maps needs a role such as Apigee Environment Admin (roles/apigee.environmentAdmin) or API Admin (roles/apigee.apiAdminV2).';
 
 const addonNames: Readonly<Record<string, string>> = {
   advancedApiOpsConfig: 'Advanced API Ops',
@@ -169,8 +184,8 @@ export function apiBase(endpoint?: string): string {
 }
 
 /**
- * Creates a read-only Apigee API client that sends at most `concurrency`
- * requests at a time and gives up when `signal` aborts.
+ * Creates an Apigee API client that sends at most `concurrency` requests at
+ * a time and gives up when `signal` aborts.
  */
 export function apigeeClient(
   tokens: TokenSource,
@@ -185,20 +200,31 @@ export function apigeeClient(
   const organization = (name: string) => `/organizations/${encode(name)}`;
 
   /**
-   * Requests a path and reads the body, renewing the token once if it was
-   * rejected. Network failures and timeouts, also while the body arrives,
-   * become API errors.
+   * Sends a request, with `body` as JSON, and reads the response, renewing
+   * the token once if it was rejected. Network failures and timeouts, also
+   * while the body arrives, become API errors.
    */
-  const get = (path: string, accept = 'application/json') =>
+  const request = (
+    path: string,
+    {
+      method = 'GET',
+      body,
+      accept = 'application/json',
+    }: { method?: string; body?: unknown; accept?: string } = {},
+  ) =>
     limit(async (): Promise<Buffer> => {
       const url = `${base}${path}`;
+      const headers: Record<string, string> = { accept };
+      if (body !== undefined) headers['content-type'] = 'application/json';
 
       // Each attempt gets its own timeout, which waiting for GCloud does not use
       let timeout: AbortSignal | undefined;
       const send = (token: string) => {
         timeout = AbortSignal.timeout(timeoutMs);
         return fetch(url, {
-          headers: { authorization: `Bearer ${token}`, accept },
+          method,
+          headers: { authorization: `Bearer ${token}`, ...headers },
+          body: body === undefined ? undefined : JSON.stringify(body),
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       };
@@ -209,13 +235,32 @@ export function apigeeClient(
           token = tokens.renew(token);
           response = await send(await token);
         }
-        const body = Buffer.from(await response.arrayBuffer());
-        if (!response.ok) throw responseError(response, body);
-        return body;
+        const content = Buffer.from(await response.arrayBuffer());
+        if (!response.ok) {
+          throw responseError(response, content, method !== 'GET');
+        }
+        return content;
       } catch (error) {
         throw requestError(error, url, timeout);
       }
     });
+
+  const get = (path: string, accept?: string) => request(path, { accept });
+
+  /** The key value maps of a scope. */
+  function maps(name: string, scope: KvmScope): string {
+    switch (scope.kind) {
+      case 'organization':
+        return `${organization(name)}/keyvaluemaps`;
+      case 'environment':
+        return `${organization(name)}/environments/${encode(scope.name)}/keyvaluemaps`;
+      case 'apiProxy':
+        return `${organization(name)}/apis/${encode(scope.name)}/keyvaluemaps`;
+    }
+  }
+
+  const entries = (name: string, scope: KvmScope, map: string) =>
+    `${maps(name, scope)}/${encode(map)}/entries`;
 
   /** Translates failures of fetch; other errors pass through unchanged. */
   function requestError(error: unknown, url: string, timeout?: AbortSignal) {
@@ -397,6 +442,101 @@ export function apigeeClient(
       json<{ sharedFlow?: string; continueOnError?: boolean }>(
         `${organization(name)}/environments/${encode(environment)}/flowhooks/${encode(point)}`,
       ),
+
+    /** Returns the names of the key value maps in a scope. */
+    async keyValueMaps(name: string, scope: KvmScope): Promise<string[]> {
+      const list = await json<unknown>(maps(name, scope));
+      return Array.isArray(list) ? list.map(String) : [];
+    },
+
+    keyValueMap: (name: string, scope: KvmScope, map: string) =>
+      json<KeyValueMap>(`${maps(name, scope)}/${encode(map)}`),
+
+    /** Creates an encrypted map, which Apigee X requires. */
+    async createKeyValueMap(
+      name: string,
+      scope: KvmScope,
+      map: string,
+      masked: boolean,
+    ): Promise<void> {
+      const body = masked
+        ? { name: map, encrypted: true, maskedValues: true }
+        : { name: map, encrypted: true };
+      await request(maps(name, scope), { method: 'POST', body });
+    },
+
+    async deleteKeyValueMap(
+      name: string,
+      scope: KvmScope,
+      map: string,
+    ): Promise<void> {
+      await request(`${maps(name, scope)}/${encode(map)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    /** Returns every entry; an empty value may come without its field. */
+    async keyValueEntries(
+      name: string,
+      scope: KvmScope,
+      map: string,
+    ): Promise<KeyValueEntry[]> {
+      const list = await pages<Partial<KeyValueEntry>>(
+        `${entries(name, scope, map)}?pageSize=100`,
+        'keyValueEntries',
+      );
+      return list.map(entry => ({
+        name: entry.name ?? '',
+        value: entry.value ?? '',
+      }));
+    },
+
+    async keyValueEntry(
+      name: string,
+      scope: KvmScope,
+      map: string,
+      key: string,
+    ): Promise<KeyValueEntry> {
+      const entry = await json<Partial<KeyValueEntry>>(
+        `${entries(name, scope, map)}/${encode(key)}`,
+      );
+      return { name: entry.name ?? key, value: entry.value ?? '' };
+    },
+
+    async createKeyValueEntry(
+      name: string,
+      scope: KvmScope,
+      map: string,
+      entry: KeyValueEntry,
+    ): Promise<void> {
+      await request(entries(name, scope, map), {
+        method: 'POST',
+        body: { name: entry.name, value: entry.value },
+      });
+    },
+
+    async updateKeyValueEntry(
+      name: string,
+      scope: KvmScope,
+      map: string,
+      entry: KeyValueEntry,
+    ): Promise<void> {
+      await request(`${entries(name, scope, map)}/${encode(entry.name)}`, {
+        method: 'PUT',
+        body: { name: entry.name, value: entry.value },
+      });
+    },
+
+    async deleteKeyValueEntry(
+      name: string,
+      scope: KvmScope,
+      map: string,
+      key: string,
+    ): Promise<void> {
+      await request(`${entries(name, scope, map)}/${encode(key)}`, {
+        method: 'DELETE',
+      });
+    },
   };
 }
 
@@ -804,7 +944,11 @@ function limiter(size: number) {
 }
 
 /** Builds an error from a failed response and Google's error body. */
-function responseError(response: Response, body: Buffer): ApigeeError {
+function responseError(
+  response: Response,
+  body: Buffer,
+  write: boolean,
+): ApigeeError {
   let message: string | undefined;
   try {
     const parsed = JSON.parse(body.toString('utf8')) as {
@@ -817,7 +961,7 @@ function responseError(response: Response, body: Buffer): ApigeeError {
   return new ApigeeError(
     message || `${response.status} ${response.statusText}`,
     response.status,
-    hints[response.status],
+    write && response.status === 403 ? writeHint : hints[response.status],
   );
 }
 

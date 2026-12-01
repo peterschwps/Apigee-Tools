@@ -20,9 +20,18 @@ const base = 'https://apigee.googleapis.com/v1';
 
 type Handler = (path: string, token: string) => Response | Promise<Response>;
 
-/** Replaces fetch with `handler` and records each request's path and token. */
+/**
+ * Replaces fetch with `handler` and records each request's path, token,
+ * method, and JSON body.
+ */
 function serve(t: TestContext, handler: Handler) {
-  const requests: { path: string; token: string }[] = [];
+  const requests: {
+    path: string;
+    token: string;
+    method: string;
+    body?: unknown;
+    contentType?: string;
+  }[] = [];
   t.mock.method(
     globalThis,
     'fetch',
@@ -32,6 +41,9 @@ function serve(t: TestContext, handler: Handler) {
       const request = {
         path: `${url.pathname.slice('/v1'.length)}${url.search}`,
         token: headers.authorization.slice('Bearer '.length),
+        method: init.method ?? 'GET',
+        body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+        contentType: headers['content-type'],
       };
       requests.push(request);
       return handler(request.path, request.token);
@@ -721,4 +733,182 @@ test('a row has deployments only in its own environments', () => {
   for (const name of ['__proto__', 'constructor', 'toString', 'test']) {
     assert.equal(cellOf(row, name), undefined, name);
   }
+});
+
+test('key value maps are listed in all three scopes', async t => {
+  const requests = serve(t, () => reply(['settings', 'secrets']));
+  const api = client();
+  for (const scope of [
+    { kind: 'organization' },
+    { kind: 'environment', name: 'eval' },
+    { kind: 'apiProxy', name: 'orders v1' },
+  ] as const) {
+    assert.deepEqual(await api.keyValueMaps('acme', scope), [
+      'settings',
+      'secrets',
+    ]);
+  }
+  assert.deepEqual(
+    requests.map(request => request.path),
+    [
+      '/organizations/acme/keyvaluemaps',
+      '/organizations/acme/environments/eval/keyvaluemaps',
+      '/organizations/acme/apis/orders%20v1/keyvaluemaps',
+    ],
+  );
+});
+
+test('entries follow the page tokens until one is empty', async t => {
+  const requests = serve(t, path =>
+    path.includes('pageToken=next')
+      ? reply({ keyValueEntries: [{ name: 'empty' }], nextPageToken: '' })
+      : reply({
+          keyValueEntries: [{ name: 'flag', value: 'true' }],
+          nextPageToken: 'next',
+        }),
+  );
+  const scope = { kind: 'environment', name: 'eval' } as const;
+  assert.deepEqual(
+    await client().keyValueEntries('acme', scope, 'shop settings'),
+    [
+      { name: 'flag', value: 'true' },
+      { name: 'empty', value: '' },
+    ],
+  );
+  assert.deepEqual(
+    requests.map(request => request.path),
+    [
+      '/organizations/acme/environments/eval/keyvaluemaps/shop%20settings/entries?pageSize=100',
+      '/organizations/acme/environments/eval/keyvaluemaps/shop%20settings/entries?pageSize=100&pageToken=next',
+    ],
+  );
+});
+
+test('changes send their bodies as JSON', async t => {
+  const requests = serve(t, () => reply({}));
+  const api = client();
+  const scope = { kind: 'organization' } as const;
+  await api.createKeyValueMap('acme', scope, 'settings', false);
+  await api.createKeyValueMap('acme', scope, 'secrets', true);
+  await api.createKeyValueEntry('acme', scope, 'settings', {
+    name: 'config',
+    value: '{"a":"b c"}',
+  });
+  await api.updateKeyValueEntry('acme', scope, 'settings', {
+    name: 'a.b$c',
+    value: 'x',
+  });
+  await api.deleteKeyValueEntry('acme', scope, 'settings', 'a.b$c');
+  await api.deleteKeyValueMap('acme', scope, 'settings');
+  const map = '/organizations/acme/keyvaluemaps';
+  assert.deepEqual(
+    requests.map(({ method, path, body, contentType }) => ({
+      method,
+      path,
+      body,
+      contentType,
+    })),
+    [
+      {
+        method: 'POST',
+        path: map,
+        body: { name: 'settings', encrypted: true },
+        contentType: 'application/json',
+      },
+      {
+        method: 'POST',
+        path: map,
+        body: { name: 'secrets', encrypted: true, maskedValues: true },
+        contentType: 'application/json',
+      },
+      {
+        method: 'POST',
+        path: `${map}/settings/entries`,
+        body: { name: 'config', value: '{"a":"b c"}' },
+        contentType: 'application/json',
+      },
+      {
+        method: 'PUT',
+        path: `${map}/settings/entries/a.b%24c`,
+        body: { name: 'a.b$c', value: 'x' },
+        contentType: 'application/json',
+      },
+      {
+        method: 'DELETE',
+        path: `${map}/settings/entries/a.b%24c`,
+        body: undefined,
+        contentType: undefined,
+      },
+      {
+        method: 'DELETE',
+        path: `${map}/settings`,
+        body: undefined,
+        contentType: undefined,
+      },
+    ],
+  );
+});
+
+test('a change is repeated with a renewed token', async t => {
+  const requests = serve(t, (_path, token) =>
+    token === 'token-1' ? reply({}, 401) : reply({}),
+  );
+  await client().updateKeyValueEntry(
+    'acme',
+    { kind: 'environment', name: 'eval' },
+    'settings',
+    { name: 'flag', value: 'false' },
+  );
+  assert.deepEqual(
+    requests.map(({ token, method, body }) => ({ token, method, body })),
+    [
+      {
+        token: 'token-1',
+        method: 'PUT',
+        body: { name: 'flag', value: 'false' },
+      },
+      {
+        token: 'token-2',
+        method: 'PUT',
+        body: { name: 'flag', value: 'false' },
+      },
+    ],
+  );
+});
+
+test('missing write permissions point to an admin role', async t => {
+  serve(t, () =>
+    reply(
+      {
+        error: {
+          message: "Permission 'apigee.keyvaluemapentries.update' denied",
+        },
+      },
+      403,
+    ),
+  );
+  await assert.rejects(
+    client().updateKeyValueEntry(
+      'acme',
+      { kind: 'environment', name: 'eval' },
+      'settings',
+      { name: 'flag', value: 'false' },
+    ),
+    { status: 403, hint: /roles\/apigee\.environmentAdmin/ },
+  );
+});
+
+test('an existing entry keeps the conflict status', async t => {
+  serve(t, () =>
+    reply({ error: { message: 'Key flag already exists.' } }, 409),
+  );
+  await assert.rejects(
+    client().createKeyValueEntry(
+      'acme',
+      { kind: 'environment', name: 'eval' },
+      'settings',
+      { name: 'flag', value: 'true' },
+    ),
+    { status: 409, message: 'Key flag already exists.' },
+  );
 });

@@ -4,6 +4,12 @@
 /** Deployable bundle kinds, named like their Apigee API collections. */
 export type Kind = 'apis' | 'sharedflows';
 
+/** Where a key value map lives: the organization, an environment, or a proxy. */
+export type KvmScope =
+  | { kind: 'organization' }
+  | { kind: 'environment'; name: string }
+  | { kind: 'apiProxy'; name: string };
+
 /** Deployment states that the Apigee API reports. */
 export type DeploymentState = 'READY' | 'PROGRESSING' | 'ERROR';
 
