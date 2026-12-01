@@ -9,11 +9,16 @@ import {
   ApigeeError,
   apigeeClient,
   applyStatus,
+  cellOf,
+  deployedRevisions,
+  loadFlowHooks,
   loadOverview,
   loadRows,
+  relationshipsOf,
   statusTargets,
   type ApigeeClient,
 } from './apigee';
+import { registerFlowPanel, type Deployment } from './flowPanel';
 import {
   gcloudCommand,
   gcloudConfig,
@@ -26,10 +31,12 @@ import {
 } from './gcloud';
 import type {
   HostMessage,
+  KeyRef,
   Kind,
   LocalBundle,
   Note,
   Problem,
+  Relationships,
   Row,
   Snapshot,
   WebviewMessage,
@@ -40,6 +47,7 @@ import {
   differs,
   fingerprints,
   readBundle,
+  sharedFlowCalls,
   unzip,
   type BundleFiles,
 } from './revision';
@@ -74,6 +82,9 @@ const organizationKey = 'apigeeTools.organization';
 // Status requests per load, a small share of the 6,000 management API calls
 // per minute that an organization's users and pipelines share
 const statusLimit = 200;
+
+// Revisions downloaded per load to find the shared flows they call
+const revisionLimit = 200;
 
 // Revisions whose files stay in memory for the comparison editors
 const keptRevisions = 10;
@@ -110,6 +121,47 @@ export function registerDashboard(
   // fingerprints for the whole session
   const revisions = new Map<string, Promise<BundleFiles>>();
   const prints = new Map<string, Promise<Map<string, string>>>();
+  // The shared flows that each deployed revision calls, for the session
+  const calls = new Map<string, string[]>();
+
+  // The Relationships tab loads once opened, and then with every load
+  let relationshipsWanted = false;
+  let relationships: Relationships | undefined;
+  let relationshipsLoading: AbortController | undefined;
+  // Full API keys for the key search and for copying; the webview gets none
+  let keyOwners = new Map<string, KeyRef>();
+
+  // Documents of revisions that come back into memory
+  const revisionChanged = new vscode.EventEmitter<vscode.Uri>();
+
+  const flow = registerFlowPanel(context, {
+    scanWorkspace: host.scanWorkspace,
+    pageHtml: webview => pageHtml(webview, webviewRoot, 'apigee-flow'),
+    snapshot: () => snapshot,
+    client: async () => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base);
+    },
+    revisionFiles,
+    revisionDocument: (organization, row, revision, files, file) => {
+      const key = revisionKey(organization, row.kind, row.name, revision);
+      const uri = revisionUri(key, file);
+      // Kept again, since the documents read from the kept revisions; one
+      // that showed the placeholder before shows the file now
+      if (!revisions.has(key)) {
+        keep(key, Promise.resolve(files));
+        revisionChanged.fire(uri);
+      }
+      return uri;
+    },
+    compare,
+    refresh: async () => {
+      snapshot = { ...snapshot, requested: true };
+      session = undefined;
+      await load();
+    },
+    signIn,
+  });
 
   const statusItem = vscode.window.createStatusBarItem(
     viewType,
@@ -129,13 +181,19 @@ export function registerDashboard(
     statusItem,
     vscode.commands.registerCommand('apigeeTools.openDashboard', open),
     vscode.window.registerWebviewPanelSerializer(viewType, {
-      // A restored panel waits for the user, so starting up stays offline
+      // A restored panel loads once its script is ready, as an opened one
       deserializeWebviewPanel: async restored => {
-        if (panel) restored.dispose();
-        else attach(restored);
+        if (panel) {
+          restored.dispose();
+          return;
+        }
+        attach(restored);
+        snapshot = { ...snapshot, requested: true };
       },
     }),
+    revisionChanged,
     vscode.workspace.registerTextDocumentContentProvider(revisionScheme, {
+      onDidChange: revisionChanged.event,
       provideTextDocumentContent: revisionContent,
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
@@ -146,7 +204,29 @@ export function registerDashboard(
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('apigeeTools')) session = undefined;
     }),
-    { dispose: () => loading?.abort() },
+    {
+      dispose: () => {
+        loading?.abort();
+        relationshipsLoading?.abort();
+      },
+    },
+  );
+
+  // Pin and Unpin in the context menu of a node in the Relationships graph.
+  // The menu passes the context that the webview set; the webview checks the
+  // node, which is its own.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'apigeeTools.pin',
+      (target?: { node?: unknown }) => {
+        if (typeof target?.node === 'string') {
+          send({ type: 'pin', node: target.node });
+        }
+      },
+    ),
+    vscode.commands.registerCommand('apigeeTools.unpin', () =>
+      send({ type: 'pin', node: '' }),
+    ),
   );
 
   // While developing, esbuild rebuilds the webview on every change, and the
@@ -171,6 +251,7 @@ export function registerDashboard(
     const watcher = watch(webviewRoot.fsPath, () => {
       clearTimeout(reload);
       reload = setTimeout(() => {
+        flow.reload();
         if (!panel) return;
         ready = false;
         panel.webview.html = pageHtml(panel.webview, webviewRoot);
@@ -220,6 +301,11 @@ export function registerDashboard(
     panel.onDidDispose(() => {
       listener.dispose();
       loading?.abort();
+      relationshipsLoading?.abort();
+      relationshipsLoading = undefined;
+      relationshipsWanted = false;
+      relationships = undefined;
+      keyOwners = new Map();
       panel = undefined;
       ready = false;
       picked = undefined;
@@ -239,6 +325,7 @@ export function registerDashboard(
       case 'ready':
         ready = true;
         post();
+        postRelationships();
         if (
           snapshot.trusted &&
           snapshot.requested &&
@@ -276,6 +363,70 @@ export function registerDashboard(
       case 'details':
         await checkDetails(message.kind, message.name);
         break;
+      case 'showFlow': {
+        const row = snapshot.rows?.find(
+          item => item.kind === message.kind && item.name === message.name,
+        );
+        if (row) {
+          await flow.show({
+            kind: row.kind,
+            name: row.name,
+            ...(typeof message.environment === 'string' && {
+              environment: message.environment,
+            }),
+          });
+        }
+        break;
+      }
+      case 'relationships':
+        relationshipsWanted = true;
+        // Before the rows arrive, the running load reads them as well
+        if (
+          snapshot.rows &&
+          relationships?.organization !== snapshot.organization &&
+          !relationshipsLoading
+        ) {
+          await loadRelationships();
+        }
+        break;
+      case 'findKey': {
+        // The key is neither logged nor sent back
+        const found =
+          typeof message.key === 'string' &&
+          relationships?.organization === snapshot.organization
+            ? keyOwners.get(message.key.trim())
+            : undefined;
+        send({ type: 'keyOwner', found });
+        break;
+      }
+      case 'copyKey': {
+        const organization = snapshot.organization;
+        if (
+          !snapshot.trusted ||
+          !organization ||
+          relationships?.organization !== organization
+        ) {
+          break;
+        }
+        const key = [...keyOwners].find(
+          ([, owner]) => owner.app === message.app && owner.key === message.key,
+        )?.[0];
+        if (key) {
+          try {
+            await vscode.env.clipboard.writeText(key);
+          } catch {
+            void vscode.window.showErrorMessage('Could not copy the API key.');
+            break;
+          }
+          send({
+            type: 'keyCopied',
+            organization,
+            key: { app: message.app, key: message.key },
+          });
+          vscode.window.setStatusBarMessage('$(check) API key copied', 3000);
+        }
+        break;
+      }
       case 'openBundle': {
         const bundle = bundles.find(item => relative(item) === message.path);
         try {
@@ -318,6 +469,8 @@ export function registerDashboard(
   async function load(): Promise<void> {
     if (!vscode.workspace.isTrusted) return;
     loading?.abort();
+    relationshipsLoading?.abort();
+    relationshipsLoading = undefined;
     const controller = new AbortController();
     loading = controller;
     // Each load has notes of its own, so an aborted load cannot add to them
@@ -426,6 +579,8 @@ export function registerDashboard(
         bundles: bundles.map(toLocalBundle),
       };
       post();
+      // Started before any await, so that the tab cannot start a second load
+      const relating = relationshipsWanted ? loadRelationships() : undefined;
 
       // Only an organization chosen in the selector that loaded is remembered
       if (organization === picked) {
@@ -434,6 +589,7 @@ export function registerDashboard(
       await Promise.all([
         checkStatus(client, organization, rows, controller, notes),
         checkDrift(client, organization, rows, controller, notes),
+        relating,
       ]);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -622,6 +778,224 @@ export function registerDashboard(
   }
 
   /**
+   * Loads who uses what for the Relationships tab: API products, developers,
+   * app groups, apps with their keys, flow hooks, and the shared flows that
+   * deployed revisions call. A list that cannot be read becomes a note of the
+   * tab, and a network failure or an exhausted quota stops the rest.
+   */
+  async function loadRelationships(): Promise<void> {
+    const { organization, rows, overview } = snapshot;
+    if (!relationshipsWanted || !organization || !rows || !overview) return;
+    relationshipsLoading?.abort();
+    const controller = new AbortController();
+    relationshipsLoading = controller;
+    const notes: Note[] = [];
+    // The calls of an earlier load stay until new ones arrive
+    const previous =
+      relationships?.organization === organization ? relationships.calls : {};
+    let model: Relationships | undefined;
+    let stopped: ApigeeError | undefined;
+    // A running load reports its own end
+    const alone = !loading;
+    if (alone) {
+      snapshot = { ...snapshot, loading: true };
+      post();
+    }
+
+    /** Returns what a request reads, or nothing, noting why. */
+    const settle = async <T>(
+      what: string,
+      request: Promise<T>,
+    ): Promise<T | undefined> => {
+      try {
+        return await request;
+      } catch (error) {
+        if (controller.signal.aborted) return undefined;
+        if (
+          error instanceof ApigeeError &&
+          (error.status === undefined || error.status === 429)
+        ) {
+          stopped ??= error;
+          controller.abort();
+          return undefined;
+        }
+        host.log.warn(
+          `Reading ${what.toLowerCase()} failed:`,
+          messageOf(error),
+        );
+        const hint = error instanceof ApigeeError ? (error.hint ?? '') : '';
+        notes.push({
+          tone: 'warning',
+          text: `${what} could not be read: ${messageOf(error)} ${hint}`.trim(),
+        });
+        return undefined;
+      }
+    };
+
+    try {
+      const current = (session ??= await startSession());
+      const client = apigeeClient(current.tokens, current.base, {
+        signal: controller.signal,
+      });
+      const [products, developers, apps, hooks] = await Promise.all([
+        settle('API products', client.products(organization)),
+        settle('Developers', client.developers(organization)),
+        settle('Apps', client.apps(organization)),
+        settle(
+          'Flow hooks',
+          loadFlowHooks(
+            client,
+            organization,
+            overview.environments.map(environment => environment.name),
+          ),
+        ),
+      ]);
+      // Organizations without app groups never read them
+      const appGroups = apps?.some(app => app.appGroup)
+        ? await settle('App groups', client.appGroups(organization))
+        : undefined;
+      if (relationshipsLoading !== controller) return;
+      if (developers?.length === 1000) {
+        notes.push({
+          tone: 'info',
+          text: 'Developer details are available for up to 1,000 developers. Some app owners may appear without a name or status.',
+        });
+      }
+      const built = relationshipsOf(organization, {
+        products,
+        developers,
+        appGroups,
+        apps,
+        hooks: hooks ?? {},
+      });
+      keyOwners = built.keyOwners;
+      model = { ...built.relationships, calls: previous, notes };
+      relationships = model;
+      postRelationships();
+
+      if (!stopped) {
+        const read = await readCalls(client, organization, rows, controller);
+        if (relationshipsLoading !== controller) return;
+        stopped ??= read.stopped;
+        notes.push(...read.notes);
+        model = { ...model, calls: read.calls };
+      }
+    } catch (error) {
+      if (!controller.signal.aborted || stopped) {
+        host.log.warn('Loading the relationships failed:', messageOf(error));
+        notes.push({
+          tone: 'warning',
+          text: `Loading the relationships failed: ${messageOf(error)}`,
+        });
+      }
+    } finally {
+      // A replaced load posts nothing; a stopped one posts what it has
+      if (relationshipsLoading === controller) {
+        relationshipsLoading = undefined;
+        if (stopped) {
+          notes.push({
+            tone: 'warning',
+            text: `Loading the relationships stopped: ${stopped.message} ${stopped.hint ?? ''}`.trim(),
+          });
+        }
+        relationships = {
+          ...(model ?? {
+            organization,
+            owners: [],
+            calls: previous,
+            hooks: {},
+          }),
+          notes,
+        };
+        postRelationships();
+      }
+      if (alone && !loading) {
+        snapshot = { ...snapshot, loading: false };
+        post();
+      }
+    }
+  }
+
+  /**
+   * Reads which shared flows the deployed revisions call. Each revision is
+   * read once per session, and at most `revisionLimit` per load, recent
+   * deployments first; a network failure or an exhausted quota stops it.
+   */
+  async function readCalls(
+    client: ApigeeClient,
+    organization: string,
+    rows: Row[],
+    controller: AbortController,
+  ): Promise<{
+    calls: Record<string, string[]>;
+    notes: Note[];
+    stopped?: ApigeeError;
+  }> {
+    const result: Record<string, string[]> = {};
+    const notes: Note[] = [];
+    const targets = deployedRevisions(rows);
+    let downloads = 0;
+    let unread = 0;
+    let failed = 0;
+    let firstFailure: unknown;
+    let stopped: ApigeeError | undefined;
+    await Promise.all(
+      targets.map(async ({ row, revision }) => {
+        const key = revisionKey(organization, row.kind, row.name, revision);
+        let names = calls.get(key);
+        if (!names) {
+          if (downloads >= revisionLimit) {
+            unread++;
+            return;
+          }
+          downloads++;
+          try {
+            const zip = await client.bundle(
+              organization,
+              row.kind,
+              row.name,
+              revision,
+            );
+            names = sharedFlowCalls(unzip(zip));
+            calls.set(key, names);
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            if (
+              error instanceof ApigeeError &&
+              (error.status === undefined || error.status === 429)
+            ) {
+              stopped = error;
+              controller.abort();
+              return;
+            }
+            failed++;
+            firstFailure ??= error;
+            host.log.warn(
+              `Shared flow calls of ${row.name} revision ${revision}:`,
+              messageOf(error),
+            );
+            return;
+          }
+        }
+        result[`${row.kind}/${row.name}/${revision}`] = names;
+      }),
+    );
+    if (failed) {
+      notes.push({
+        tone: 'warning',
+        text: `The shared flow calls of ${failed} revisions could not be read: ${messageOf(firstFailure)}`,
+      });
+    }
+    if (unread && !stopped) {
+      notes.push({
+        tone: 'info',
+        text: `Shared flow calls were read for ${Object.keys(result).length} of ${targets.length} deployed revisions, recent deployments first, to spare the API quota. Refresh to read more.`,
+      });
+    }
+    return { calls: result, notes, stopped };
+  }
+
+  /**
    * Marks the deployments that differ from the bundle in the workspace. Like
    * the status checks, it stops on a network failure or an exhausted quota.
    */
@@ -695,15 +1069,18 @@ export function registerDashboard(
         .then(unzip);
       files.catch(() => revisions.delete(key));
     }
+    keep(key, files);
+    return files;
+  }
 
-    // Keep the most recently used revisions last, and only a few of them
+  /** Keeps the most recently used revisions last, and only a few of them. */
+  function keep(key: string, files: Promise<BundleFiles>): void {
     revisions.delete(key);
     revisions.set(key, files);
     for (const oldest of revisions.keys()) {
       if (revisions.size <= keptRevisions) break;
       revisions.delete(oldest);
     }
-    return files;
   }
 
   function revisionPrints(
@@ -724,18 +1101,24 @@ export function registerDashboard(
     return result;
   }
 
-  /** Opens the files that differ between a deployment and the local bundle. */
+  /**
+   * Opens the files that differ between a deployment and a local copy: the
+   * given directory, or else the only local bundle with the name.
+   */
   async function compare(
     kind: Kind,
     name: string,
     environment: string,
+    directory?: string,
+    from?: Deployment,
   ): Promise<void> {
-    const row = snapshot.rows?.find(
-      item => item.kind === kind && item.name === name,
-    );
-    const cell = row?.cells[environment];
-    const bundle = row && localBundle(row);
-    const organization = snapshot.organization;
+    // The flow view names its deployment, which may be of an earlier load
+    const row =
+      from?.row ??
+      snapshot.rows?.find(item => item.kind === kind && item.name === name);
+    const cell = from?.cell ?? (row && cellOf(row, environment));
+    const bundle = directory ?? (row && localBundle(row)?.directory);
+    const organization = from?.organization ?? snapshot.organization;
     if (!row || !cell || !bundle || !organization) return;
     try {
       const current = (session ??= await startSession());
@@ -748,7 +1131,7 @@ export function registerDashboard(
         if ((error as Error)?.name !== 'AbortError') throw error;
         return download();
       });
-      const local = await readBundle(bundle.directory, kind);
+      const local = await readBundle(bundle, kind);
       const { changed, added, removed } = compareBundles(
         fingerprints(remote),
         fingerprints(local),
@@ -760,16 +1143,10 @@ export function registerDashboard(
         return;
       }
       const remoteUri = (file: string) =>
-        vscode.Uri.from({
-          scheme: revisionScheme,
-          path: `/${revisionKey(organization, kind, name, cell.revision)}/${file}`,
-        });
+        revisionUri(revisionKey(organization, kind, name, cell.revision), file);
       const localUri = (file: string) =>
         vscode.Uri.file(
-          path.join(
-            bundle.directory,
-            file.slice(bundleDirectory(kind).length + 1),
-          ),
+          path.join(bundle, file.slice(bundleDirectory(kind).length + 1)),
         );
       await vscode.commands.executeCommand(
         'vscode.changes',
@@ -799,9 +1176,13 @@ export function registerDashboard(
     const files = await revisions
       .get(revisionKey(organization, kind as Kind, name, revision))
       ?.catch(() => undefined);
+    // VS Code drops a byte order mark from files, so offsets match without it
     return (
-      files?.get(file.join('/'))?.toString('utf8') ??
-      'This revision is no longer in memory. Open the comparison again from the Apigee Tools dashboard.'
+      files
+        ?.get(file.join('/'))
+        ?.toString('utf8')
+        .replace(/^\uFEFF/, '') ??
+      'This revision is no longer in memory. Open it again from the Apigee Tools dashboard or the flow view.'
     );
   }
 
@@ -859,9 +1240,17 @@ export function registerDashboard(
   function post(): void {
     clearTimeout(postTimer);
     postTimer = undefined;
-    if (!panel || !ready) return;
-    const message: HostMessage = { type: 'snapshot', snapshot };
-    void panel.webview.postMessage(message);
+    send({ type: 'snapshot', snapshot });
+    flow.update();
+  }
+
+  /** Sends the relationships, which go apart from the snapshot. */
+  function postRelationships(): void {
+    if (relationships) send({ type: 'relationships', relationships });
+  }
+
+  function send(message: HostMessage): void {
+    if (panel && ready) void panel.webview.postMessage(message);
   }
 
   /** Posts at most every 100 ms while statuses and differences arrive. */
@@ -870,8 +1259,12 @@ export function registerDashboard(
   }
 }
 
-/** Returns the page with a strict content security policy. */
-function pageHtml(webview: vscode.Webview, root: vscode.Uri): string {
+/** Returns the page of an element with a strict content security policy. */
+function pageHtml(
+  webview: vscode.Webview,
+  root: vscode.Uri,
+  element: 'apigee-dashboard' | 'apigee-flow' = 'apigee-dashboard',
+): string {
   const nonce = randomBytes(16).toString('base64');
   const asset = (file: string) =>
     webview.asWebviewUri(vscode.Uri.joinPath(root, file)).toString();
@@ -892,7 +1285,7 @@ function pageHtml(webview: vscode.Webview, root: vscode.Uri): string {
     <title>Apigee Tools</title>
   </head>
   <body>
-    <apigee-dashboard></apigee-dashboard>
+    <${element}></${element}>
     <script nonce="${nonce}" src="${asset('main.js')}"></script>
   </body>
 </html>`;
@@ -905,6 +1298,11 @@ function revisionKey(
   revision: string,
 ): string {
   return `${organization}/${kind}/${name}/${revision}`;
+}
+
+/** The read-only document of a file of a kept revision. */
+function revisionUri(key: string, file: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: revisionScheme, path: `/${key}/${file}` });
 }
 
 function relative(bundle: WorkspaceBundle): string {
