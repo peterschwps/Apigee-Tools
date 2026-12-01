@@ -25,6 +25,7 @@ Install **Apigee Tools** from the [Visual Studio Marketplace](https://marketplac
 | AX112 | Policy file listed in a proxy or shared flow manifest is missing (warning) |
 | AX113 | Policy name does not use the selected prefix for its type (warning) |
 | AX114 | Policy file name does not match its root name attribute (error) |
+| AX115 | Bundle resource has no static reference (warning) |
 
 Checks for unknown elements and attributes apply only to complete reviewed contexts. Some references are incomplete or contradictory. A clean result therefore does not prove that Apigee will accept or correctly execute the proxy.
 
@@ -113,6 +114,12 @@ AX114 requires the file name without its final `.xml` extension to exactly match
 The rule applies only to recognized policies directly under `apiproxy/policies/` or `sharedflowbundle/policies/`. Standalone policy XML is exempt. Syntax errors and missing or empty names are left to existing checks. AX113 and AX114 may both be reported for the same name.
 
 Use `--only AX114` to find mismatches. These are errors and cause CLI exit code 1 unless suppressed through `--ignore AX114`, the extension's `ignore` setting, or an inline directive. The quick fix offers suppression; files, attributes, and references are not renamed automatically.
+
+### Unused bundle resources
+
+AX115 reports files in `resources/graphql/`, `resources/js/`, `resources/jsc/`, `resources/oas/`, `resources/wsdl/`, `resources/xsd/`, and `resources/xsl/` on the proxy or shared flow manifest. It checks resource URLs in saved bundle configuration, including JavaScript `ResourceURL` and `IncludeURL` elements and schema imports in XSD and WSDL resources. The manifest's `Resources` list is treated as inventory.
+
+The check uses static resource URLs. Java, Python, property sets, and security policies are outside its scope. Use `--only AX115` to list the warnings in the CLI.
 
 ## Settings
 

@@ -48,6 +48,8 @@ const referenceDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
 ]);
 const resourceDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
   'policy',
+  'apiProxy',
+  'sharedFlowBundle',
 ]);
 
 const completionKinds: Record<Suggestion['kind'], vscode.CompletionItemKind> = {
@@ -156,10 +158,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Watch the bundle files that references and resource checks depend on
   const referenceWatcher = vscode.workspace.createFileSystemWatcher(
-    '**/{apiproxy,sharedflowbundle}/{policies,targets}/*.xml',
+    '**/{apiproxy,sharedflowbundle}/{policies,proxies,targets,sharedflows}/*.[xX][mM][lL]',
   );
   const resourceWatcher = vscode.workspace.createFileSystemWatcher(
-    '**/{apiproxy,sharedflowbundle}/resources/{oas,xsd,wsdl}/*',
+    '**/{apiproxy,sharedflowbundle}/resources/*/*',
   );
   const refreshReferences = () => refresh(referenceDocuments);
   const refreshResources = () => refresh(resourceDocuments);

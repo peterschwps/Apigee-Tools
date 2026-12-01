@@ -26,6 +26,17 @@ const resourcePolicies = new Map<string, ResourcePolicy>([
   ['MessageValidation', { element: 'ResourceURL', schemes: ['xsd', 'wsdl'] }],
 ]);
 
+// Resource types that can be tracked through static URLs in bundle XML
+const checkedResourceTypes = [
+  'graphql',
+  'js',
+  'jsc',
+  'oas',
+  'wsdl',
+  'xsd',
+  'xsl',
+];
+
 /**
  * Returns the sorted policy names of the bundle containing the file, or none
  * outside a bundle.
@@ -87,7 +98,11 @@ async function referenceIssues(
   bundleRoot: string,
 ): Promise<LintIssue[]> {
   if (root.name === 'APIProxy' || root.name === 'SharedFlowBundle') {
-    return manifestPolicyIssues(xml, root, bundleRoot);
+    const [policies, resources] = await Promise.all([
+      manifestPolicyIssues(xml, root, bundleRoot),
+      unusedResourceIssues(root, bundleRoot),
+    ]);
+    return [...policies, ...resources];
   }
   const resourcePolicy = resourcePolicies.get(root.name);
   if (resourcePolicy) return resourceIssues(root, resourcePolicy, bundleRoot);
@@ -137,6 +152,89 @@ async function manifestPolicyIssues(
       remove: removeElementEdit(xml, node),
       createFile: path.join(bundleRoot, 'policies', `${text.value}.xml`),
     }));
+}
+
+/** Warns about resource files with no static reference in the bundle (AX115). */
+async function unusedResourceIssues(
+  root: XmlNode,
+  bundleRoot: string,
+): Promise<LintIssue[]> {
+  const resources = await Promise.all(
+    checkedResourceTypes.map(async type => {
+      const directory = path.join(bundleRoot, 'resources', type);
+      const entries = await readEntries(directory);
+      const files = (entries ?? [])
+        .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
+        .map(entry => entry.name)
+        .sort();
+      return { type, directory, files, readable: entries !== undefined };
+    }),
+  );
+  if (resources.some(resource => !resource.readable)) return [];
+  const unused = new Map(
+    resources
+      .filter(({ files }) => files.length)
+      .map(({ type, files }) => [type, new Set(files)]),
+  );
+  if (!unused.size) return [];
+
+  const visit = (node: XmlNode): void => {
+    const values = [node.text?.value, ...node.attributes.map(a => a.value)];
+    for (const value of values) {
+      const match = value && /^([a-z]+):\/\/(.+)$/.exec(value);
+      if (!match) continue;
+      const [, type, name] = match;
+      for (const scheme of type === 'js' || type === 'jsc'
+        ? ['js', 'jsc']
+        : [type]) {
+        // A templated URL can refer to any file of this type at runtime
+        if (/\{[^{}]+\}/.test(name)) unused.delete(scheme);
+        else unused.get(scheme)?.delete(name);
+      }
+    }
+    for (const child of node.children) visit(child);
+  };
+
+  // The manifest's Resources list is an inventory, not a usage reference
+  for (const child of root.children) {
+    if (child.name !== 'Resources') visit(child);
+  }
+  const files: string[] = [];
+  for (const directory of ['policies', 'proxies', 'targets', 'sharedflows']) {
+    const fullPath = path.join(bundleRoot, directory);
+    const entries = await readEntries(fullPath);
+    if (!entries) return [];
+    files.push(
+      ...entries
+        .filter(isXmlFile)
+        .map(entry => path.join(fullPath, entry.name)),
+    );
+  }
+  // WSDLs and schemas can themselves reference other bundle resources
+  for (const { type, directory, files: names } of resources) {
+    if (type !== 'wsdl' && type !== 'xsd') continue;
+    files.push(...names.map(name => path.join(directory, name)));
+  }
+  try {
+    for (const file of files) {
+      const document = parseXml(await readXml(file));
+      if (!document.root || document.syntaxIssues.length) return [];
+      visit(document.root);
+    }
+  } catch {
+    return [];
+  }
+
+  return [...unused].flatMap(([type, names]) =>
+    [...names].map(name => ({
+      rule: 'AX115',
+      message: `Resource "resources/${type}/${name}" has no static reference in this bundle.`,
+      start: root.nameStart,
+      end: root.nameEnd,
+      source: resourceSource,
+      severity: 'warning' as const,
+    })),
+  );
 }
 
 /**
