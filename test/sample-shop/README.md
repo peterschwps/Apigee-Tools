@@ -2,7 +2,7 @@
 
 An invented online shop for trying Apigee Tools. Open this folder in VS Code, or start **Run Apigee Tools (sample shop)** from the repository, to see the linter at work. Deploy it to a free Apigee X evaluation organization with `scripts/test-org.ts` to see the dashboard with real data. All hosts lie under the reserved domain `shop.example`, so nothing resolves.
 
-The layout follows Cloud Code: proxies in `src/main/apigee/apiproxies`, shared flows in `src/main/apigee/sharedflows`, one folder per environment in `src/main/apigee/environments` with `deployments.json`, `targetservers.json` and `flowhooks.json`, and API products, developers and apps in `src/main/apigee/tests/shop`. `archive/status` is a forgotten copy of the status proxy.
+The layout follows Cloud Code: proxies in `src/main/apigee/apiproxies`, shared flows in `src/main/apigee/sharedflows`, one folder per environment in `src/main/apigee/environments` with `deployments.json`, `targetservers.json`, `flowhooks.json` and `keyvaluemaps.json`, and API products, developers, apps and the key value maps of the organization and of `orders-v1` in `src/main/apigee/tests/shop`. `archive/status` is a forgotten copy of the status proxy. All keys and secrets are made up for tests.
 
 ## Linter findings
 
@@ -46,7 +46,7 @@ The environments differ on purpose:
 
 - **Target servers:** only eval has `payments-backend` with mutual TLS and `inventory-backend`. Only test has `legacy-soap` and the disabled `legacy-soap-standby`.
 - **TLS:** eval has the keystore `payments-mtls` with two aliases that Apigee generated, valid for 365 and 14 days, and the reference `payments-keystore`.
-- **KVM:** `shop-settings` exists in both environments with different values.
+- **KVM:** `shop-settings` exists in both environments with different values; only eval has the masked map `payments-vault`.
 - **Resource file:** only eval has `inventory.xsd`.
 - **Flow hooks:** `security-baseline` runs before every proxy in both environments, `logging` after every proxy only in eval.
 
@@ -75,6 +75,14 @@ The flow view should show:
 - `partner-gateway`: the route rule `orders` leads to a target endpoint that does not exist.
 - `reviews`: offline and signed out, the flow of the workspace with the missing policy `JS-MaskProfanity`.
 - `cart`: the two conditional flows named `addItem` as cases 2 and 3.
+
+The Key Value Maps tab should show:
+
+- In eval, `shop-settings` holds a value of every format: JSON, a JWKS, XML, certificates and a public key, a URL, a list, a number, and flags. `checkout.legacy-config` is invalid JSON, `partner.ca` a certificate whose line breaks were lost, which Repair PEM fixes, and `legacy.cert` a certificate that expired a day after it was made. `payments.client-secret` and `backend.credentials` are hidden as secrets.
+- `payments-vault` masks its values: an entry opens empty, and saving replaces its value.
+- In test, `shipping.carrier` is missing: `shipping` reads it there, so the row warns. Used By lists `orders-v1`, `shipping` and `LegacyStorefront`.
+- Comparing `shop-settings` of eval with test: `cors.origins` is the same, `checkout.config` and `payments.url` differ, and most entries exist only in eval.
+- The organization has `shop-global`; API Proxies shows `orders-config` of `orders-v1`.
 
 `npx tsx scripts/test-org.ts conflict PROJECT_ID on` also attaches test to `eval-group`. Every proxy deployed in both environments then shows Warnings in test, because its base path conflicts with the deployment in eval. Turn it off with `conflict PROJECT_ID off` before the next `populate`.
 

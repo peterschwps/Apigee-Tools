@@ -1,0 +1,77 @@
+[
+  {
+    "name": "shop-settings",
+    "entries": [
+      {
+        "name": "feature.new-checkout",
+        "value": "true"
+      },
+      {
+        "name": "orders.max-items",
+        "value": "50"
+      },
+      {
+        "name": "checkout.config",
+        "value": "{\"limits\":{\"maxItems\":50,\"maxWeightKg\":30},\"currency\":\"EUR\",\"express\":true}"
+      },
+      {
+        "name": "checkout.legacy-config",
+        "value": "{\"maxItems\":50,}"
+      },
+      {
+        "name": "cors.origins",
+        "value": "https://shop.example,https://admin.shop.example"
+      },
+      {
+        "name": "payments.url",
+        "value": "https://payments.shop.example/v2"
+      },
+      {
+        "name": "shipping.carrier",
+        "value": "parcel-express"
+      },
+      {
+        "name": "inventory.request",
+        "value": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetStock><warehouse>eu-1</warehouse></GetStock></soap:Body></soap:Envelope>"
+      },
+      {
+        "name": "partner.cert",
+        "value": "-----BEGIN CERTIFICATE-----\nMIICTjCCAfQCCQDAxmWuXTBN5zAKBggqhkjOPQQDAjA1MR0wGwYDVQQDDBRwYXJ0\nbmVyLnNob3AuZXhhbXBsZTEUMBIGA1UECgwLU2FtcGxlIFNob3AwHhcNMjYxMjAx\nMTY1MjQ0WhcNMzYxMTI4MTY1MjQ0WjA1MR0wGwYDVQQDDBRwYXJ0bmVyLnNob3Au\nZXhhbXBsZTEUMBIGA1UECgwLU2FtcGxlIFNob3AwggFLMIIBAwYHKoZIzj0CATCB\n9wIBATAsBgcqhkjOPQEBAiEA/////wAAAAEAAAAAAAAAAAAAAAD/////////////\n//8wWwQg/////wAAAAEAAAAAAAAAAAAAAAD///////////////wEIFrGNdiqOpPn\ns+u9VXaYhrxlHQawzFOw9jvOPD4n0mBLAxUAxJ02CIbnBJNqZnjhE50mt4GffpAE\nQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufrSnwP\nnhYrzjNXazFezsu2QGg3v1H1AiEA/////wAAAAD//////////7zm+q2nF56E87nK\nwvxjJVECAQEDQgAE9Fc0cfIT2OOOJoLF59tJc1rLgoD5gyRHxZcfwyt7pmpXkh/+\n/n6DG9A2C7nDnYNub4BjQ/3ryaFdt5dLZsEFfDAKBggqhkjOPQQDAgNIADBFAiEA\nxp5j5S6QKl38xlOMv7lbmNFcGWHnDUkajQlYbmA9F7ACIEQTdlIG6EgmgHia7C0j\n7rEq2SZn8oouee4SmP8+WaAI\n-----END CERTIFICATE-----"
+      },
+      {
+        "name": "partner.ca",
+        "value": "-----BEGIN CERTIFICATE----- MIICTjCCAfQCCQDAxmWuXTBN5zAKBggqhkjOPQQDAjA1MR0wGwYDVQQDDBRwYXJ0 bmVyLnNob3AuZXhhbXBsZTEUMBIGA1UECgwLU2FtcGxlIFNob3AwHhcNMjYxMjAx MTY1MjQ0WhcNMzYxMTI4MTY1MjQ0WjA1MR0wGwYDVQQDDBRwYXJ0bmVyLnNob3Au ZXhhbXBsZTEUMBIGA1UECgwLU2FtcGxlIFNob3AwggFLMIIBAwYHKoZIzj0CATCB 9wIBATAsBgcqhkjOPQEBAiEA/////wAAAAEAAAAAAAAAAAAAAAD///////////// //8wWwQg/////wAAAAEAAAAAAAAAAAAAAAD///////////////wEIFrGNdiqOpPn s+u9VXaYhrxlHQawzFOw9jvOPD4n0mBLAxUAxJ02CIbnBJNqZnjhE50mt4GffpAE QQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufrSnwP nhYrzjNXazFezsu2QGg3v1H1AiEA/////wAAAAD//////////7zm+q2nF56E87nK wvxjJVECAQEDQgAE9Fc0cfIT2OOOJoLF59tJc1rLgoD5gyRHxZcfwyt7pmpXkh/+ /n6DG9A2C7nDnYNub4BjQ/3ryaFdt5dLZsEFfDAKBggqhkjOPQQDAgNIADBFAiEA xp5j5S6QKl38xlOMv7lbmNFcGWHnDUkajQlYbmA9F7ACIEQTdlIG6EgmgHia7C0j 7rEq2SZn8oouee4SmP8+WaAI -----END CERTIFICATE-----"
+      },
+      {
+        "name": "legacy.cert",
+        "value": "-----BEGIN CERTIFICATE-----\nMIICTTCCAfICCQDOUycC/j9bsDAKBggqhkjOPQQDAjA0MRwwGgYDVQQDDBNsZWdh\nY3kuc2hvcC5leGFtcGxlMRQwEgYDVQQKDAtTYW1wbGUgU2hvcDAeFw0yNjEyMDEx\nNjUyNDRaFw0yNjEyMDIxNjUyNDRaMDQxHDAaBgNVBAMME2xlZ2FjeS5zaG9wLmV4\nYW1wbGUxFDASBgNVBAoMC1NhbXBsZSBTaG9wMIIBSzCCAQMGByqGSM49AgEwgfcC\nAQEwLAYHKoZIzj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////\nMFsEIP////8AAAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57Pr\nvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEE\naxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54W\nK84zV2sxXs7LtkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8\nYyVRAgEBA0IABMLHppW6AaGejFqm2eDRmZcAkFt04YyWJFA8ch+iRlPuhAEUvUOo\nF2VSpy0bVaonjHz0t76qO/2o3WPz0ut8gxIwCgYIKoZIzj0EAwIDSQAwRgIhALq9\nvz620nzXLYCcfVGwO7ukJZHv4prx7GAi+ePVjiN/AiEAqRsw18/SxgkUCXYhobew\nyRrlBFLM6wLV8gxCcX+VwLo=\n-----END CERTIFICATE-----"
+      },
+      {
+        "name": "jwt.public-key",
+        "value": "-----BEGIN PUBLIC KEY-----\nMIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAABAAAA\nAAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA////\n///////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMVAMSd\nNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5\nRdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8AAAAA\n//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IABPRXNHHyE9jjjiaCxefbSXNa\ny4KA+YMkR8WXH8Mre6ZqV5If/v5+gxvQNgu5w52Dbm+AY0P968mhXbeXS2bBBXw=\n-----END PUBLIC KEY-----"
+      },
+      {
+        "name": "jwt.jwks",
+        "value": "{\"keys\":[{\"kty\":\"EC\",\"x\":\"9Fc0cfIT2OOOJoLF59tJc1rLgoD5gyRHxZcfwyt7pmo\",\"y\":\"V5If_v5-gxvQNgu5w52Dbm-AY0P968mhXbeXS2bBBXw\",\"crv\":\"P-256\",\"kid\":\"shop-2026\",\"alg\":\"ES256\",\"use\":\"sig\"},{\"kty\":\"EC\",\"x\":\"9Fc0cfIT2OOOJoLF59tJc1rLgoD5gyRHxZcfwyt7pmo\",\"y\":\"V5If_v5-gxvQNgu5w52Dbm-AY0P968mhXbeXS2bBBXw\",\"crv\":\"P-256\",\"kid\":\"shop-2025\",\"alg\":\"ES256\",\"use\":\"sig\"}]}"
+      },
+      {
+        "name": "payments.client-secret",
+        "value": "not-a-real-secret-for-tests"
+      },
+      {
+        "name": "backend.credentials",
+        "value": "c2hvcC1iYWNrZW5kOm5vdC1hLXJlYWwtcGFzc3dvcmQ="
+      }
+    ]
+  },
+  {
+    "name": "payments-vault",
+    "maskedValues": true,
+    "entries": [
+      {
+        "name": "client-secret",
+        "value": "not-a-real-secret-for-tests"
+      }
+    ]
+  }
+]
