@@ -178,7 +178,9 @@ export function registerDashboard(
     },
   });
   const kvm = kvmTab({
+    context,
     snapshot: () => snapshot,
+    scanWorkspace: host.scanWorkspace,
     client: async signal => {
       const current = (session ??= await startSession());
       return apigeeClient(current.tokens, current.base, { signal });
@@ -274,6 +276,23 @@ export function registerDashboard(
         await kvm.handle({ type, organization, map, entry });
       }
     };
+  // Copy to and from the compared environment, in the same context menu
+  const copyCommand =
+    (to: 'there' | 'here') =>
+    async (target?: {
+      organization?: unknown;
+      map?: unknown;
+      entry?: unknown;
+    }) => {
+      const { organization, map, entry } = target ?? {};
+      if (
+        typeof organization === 'string' &&
+        typeof map === 'string' &&
+        typeof entry === 'string'
+      ) {
+        await kvm.handle({ type: 'kvmCopy', organization, map, entry, to });
+      }
+    };
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'apigeeTools.openKvmEntry',
@@ -282,6 +301,14 @@ export function registerDashboard(
     vscode.commands.registerCommand(
       'apigeeTools.deleteKvmEntry',
       entryCommand('kvmDelete'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.copyKvmEntryThere',
+      copyCommand('there'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.copyKvmEntryHere',
+      copyCommand('here'),
     ),
   );
 
@@ -545,6 +572,10 @@ export function registerDashboard(
       case 'kvmDelete':
       case 'kvmNewMap':
       case 'kvmDeleteMap':
+      case 'kvmCompare':
+      case 'kvmDiff':
+      case 'kvmCopy':
+      case 'kvmOpenPolicy':
         await kvm.handle(message);
         break;
     }

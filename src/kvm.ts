@@ -1,7 +1,7 @@
 // Values of key value map entries: what they hold, how they are formatted
 // for reading, and the compact form in which they are saved.
 import type { ValueFormat } from './protocol';
-import { lineColumn, parseXml } from './xml';
+import { lineColumn, parseXml, rootElementName, type XmlNode } from './xml';
 
 /** Apigee keeps values of at most 10 KB. */
 export const maxValueBytes = 10 * 1024;
@@ -506,4 +506,91 @@ export function mapNameError(
     if (other === name) return `A map named ${name} exists already.`;
   }
   return undefined;
+}
+
+/** What a KeyValueMapOperations policy does with its map. */
+export type PolicyUse = {
+  /** The policy's name. */
+  policy: string;
+  map: string;
+  scope: 'organization' | 'environment' | 'apiproxy' | 'policy';
+  /** The keys that its Get elements read; composite keys joined by `__`. */
+  reads: string[];
+  /** Whether a key is named only at runtime, by a variable. */
+  dynamic: boolean;
+  /** Whether the policy puts or deletes entries. */
+  writes: boolean;
+  /** Seconds for which the policy caches values; absent when set at runtime. */
+  expiry?: number;
+};
+
+const scopes = ['organization', 'environment', 'apiproxy', 'policy'] as const;
+
+/**
+ * Reads what a KeyValueMapOperations policy does with its map, or returns
+ * nothing for other policies and for maps named only at runtime. Without a
+ * name, Apigee uses the map `kvmap`; without a scope, the environment's.
+ */
+export function policyUse(xml: string): PolicyUse | undefined {
+  if (rootElementName(xml) !== 'KeyValueMapOperations') return undefined;
+  const root = parseXml(xml).root;
+  if (!root) return undefined;
+  const attribute = (node: XmlNode, name: string) =>
+    node.attributes.find(item => item.name === name)?.value;
+  const child = (node: XmlNode, name: string) =>
+    node.children.find(item => item.name === name);
+
+  const mapName = child(root, 'MapName');
+  if (mapName && attribute(mapName, 'ref') !== undefined) return undefined;
+  const map =
+    attribute(root, 'mapIdentifier') ?? mapName?.text?.value ?? 'kvmap';
+  const scopeText = child(root, 'Scope')?.text?.value.toLowerCase();
+  const scope =
+    scopes.find(item => item === scopeText) ?? ('environment' as const);
+
+  // A key with a variable among its parameters is known only at runtime
+  let dynamic = false;
+  let writes = false;
+  const reads: string[] = [];
+  const keyOf = (operation: XmlNode): string | undefined => {
+    const parameters = (child(operation, 'Key')?.children ?? []).filter(
+      item => item.name === 'Parameter',
+    );
+    if (
+      !parameters.length ||
+      parameters.some(item => attribute(item, 'ref') !== undefined)
+    ) {
+      dynamic = true;
+      return undefined;
+    }
+    return parameters.map(item => item.text?.value ?? '').join('__');
+  };
+  for (const operation of root.children) {
+    if (operation.name === 'Get') {
+      const key = keyOf(operation);
+      if (key !== undefined && !reads.includes(key)) reads.push(key);
+    } else if (operation.name === 'Put' || operation.name === 'Delete') {
+      writes = true;
+      keyOf(operation);
+    }
+  }
+
+  const expiryNode = child(root, 'ExpiryTimeInSecs');
+  const expiryText = expiryNode?.text?.value;
+  const expiry = !expiryNode
+    ? 300
+    : attribute(expiryNode, 'ref') === undefined &&
+        expiryText &&
+        /^-?\d+$/.test(expiryText)
+      ? Number(expiryText)
+      : undefined;
+  return {
+    policy: attribute(root, 'name') ?? '',
+    map,
+    scope,
+    reads,
+    dynamic,
+    writes,
+    ...(expiry !== undefined && { expiry }),
+  };
 }

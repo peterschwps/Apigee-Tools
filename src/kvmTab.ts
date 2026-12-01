@@ -1,9 +1,18 @@
 // The Key Value Maps tab: the maps of an environment, of the organization,
 // and of API proxies, with their entries; maps and entries change only on
 // the user's request.
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { ApigeeError, type ApigeeClient, type KeyValueEntry } from './apigee';
-import { entryNameError, inspectValue, mapNameError } from './kvm';
+import {
+  entryNameError,
+  formatValue,
+  inspectValue,
+  mapNameError,
+  policyUse,
+  valueFormat,
+} from './kvm';
 import {
   confirm,
   entryUri,
@@ -15,10 +24,13 @@ import {
 import {
   kvmMapId,
   type HostMessage,
+  type Kind,
+  type KvmDifference,
   type KvmEntry,
   type KvmMap,
   type KvmScope,
   type KvmState,
+  type KvmUse,
   type Snapshot,
   type WebviewMessage,
 } from './protocol';
@@ -28,7 +40,10 @@ export type KvmMessage = Extract<WebviewMessage, { type: `kvm${string}` }>;
 
 /** What the tab needs from the dashboard. */
 export type KvmTabHost = {
+  context: vscode.ExtensionContext;
   snapshot(): Snapshot;
+  /** Finds the bundles in the workspace. */
+  scanWorkspace(): Promise<{ kind: Kind; name: string; directory: string }[]>;
   /** A client that gives up when `signal` aborts. */
   client(signal?: AbortSignal): Promise<ApigeeClient>;
   send(message: HostMessage): void;
@@ -69,12 +84,69 @@ export function kvmEntry(
 const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name);
 
+const viewScheme = 'apigee-kvm-view';
+
+/** A masked value comes back as asterisks. */
+const maskedValue = (value: string) => /^\*+$/.test(value);
+
+/**
+ * Finds the KeyValueMapOperations policies of the workspace bundles, by
+ * their workspace-relative path.
+ */
+async function scanUses(
+  bundles: { kind: Kind; name: string; directory: string }[],
+): Promise<{ uses: KvmUse[]; paths: Map<string, string> }> {
+  const uses: KvmUse[] = [];
+  const paths = new Map<string, string>();
+  for (const bundle of bundles) {
+    const folder = path.join(bundle.directory, 'policies');
+    const files = await readdir(folder).catch(() => [] as string[]);
+    for (const file of files.filter(name => /\.xml$/i.test(name)).sort()) {
+      const absolute = path.join(folder, file);
+      const xml = await readFile(absolute, 'utf8').catch(() => '');
+      const use = policyUse(xml.replace(/^\uFEFF/, ''));
+      if (!use) continue;
+      const relative = vscode.workspace.asRelativePath(absolute);
+      paths.set(relative, absolute);
+      uses.push({
+        kind: bundle.kind,
+        bundle: bundle.name,
+        path: relative,
+        ...use,
+      });
+    }
+  }
+  return { uses, paths };
+}
+
 export function kvmTab(host: KvmTabHost): KvmTab {
   let state: KvmState | undefined;
   let controller: AbortController | undefined;
   // The maps being read, so that choosing one twice reads it once
   let reads = new Map<string, Promise<void>>();
   let postTimer: ReturnType<typeof setTimeout> | undefined;
+  // The policies that the webview may open, by workspace-relative path
+  let policies = new Map<string, string>();
+  // The values of a comparison, secrets included, which stay in the host
+  let comparison:
+    | {
+        map: string;
+        environment: string;
+        here: Map<string, string>;
+        there: Map<string, string>;
+        masked: boolean;
+      }
+    | undefined;
+  // Formatted values for the comparison editors
+  const views = new Map<string, string>();
+  const viewChanged = new vscode.EventEmitter<vscode.Uri>();
+  host.context.subscriptions.push(
+    viewChanged,
+    vscode.workspace.registerTextDocumentContentProvider(viewScheme, {
+      onDidChange: viewChanged.event,
+      provideTextDocumentContent: uri => views.get(uri.toString()) ?? '',
+    }),
+  );
 
   function post(): void {
     clearTimeout(postTimer);
@@ -121,8 +193,10 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       loading: true,
       maps: [],
       proxies: 'idle',
+      uses: [],
       notes: [],
     };
+    comparison = undefined;
     post();
     try {
       const client = await host.client(current.signal);
@@ -130,10 +204,17 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         { kind: 'environment', name: environment },
         { kind: 'organization' },
       ];
-      const lists = await Promise.allSettled(
-        scopes.map(scope => client.keyValueMaps(organization, scope)),
-      );
+      const [lists, scanned] = await Promise.all([
+        Promise.allSettled(
+          scopes.map(scope => client.keyValueMaps(organization, scope)),
+        ),
+        host
+          .scanWorkspace()
+          .then(scanUses)
+          .catch(() => ({ uses: [], paths: new Map<string, string>() })),
+      ]);
       if (current.signal.aborted) return;
+      policies = scanned.paths;
       const maps: KvmMap[] = [];
       const notes = [...state.notes];
       lists.forEach((list, index) => {
@@ -151,7 +232,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
             .map(name => ({ id: kvmMapId(scope, name), scope, name })),
         );
       });
-      state = { ...state, loading: false, maps, notes };
+      state = { ...state, loading: false, maps, notes, uses: scanned.uses };
       post();
 
       // Every map is read for its entries, the chosen one first
@@ -206,7 +287,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           ? Boolean(details.value.maskedValues)
           : list.status === 'fulfilled' &&
             list.value.length > 0 &&
-            list.value.every(entry => /^\*+$/.test(entry.value));
+            list.value.every(entry => maskedValue(entry.value));
       update(
         id,
         list.status === 'fulfilled'
@@ -462,21 +543,279 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     await vscode.window.tabGroups.close(tabs);
   }
 
-  // Saved and deleted entries show at once
-  host.files.onDidChange(({ ref, value }) => {
-    if (!state || state.organization !== ref.organization) return;
-    const id = kvmMapId(ref.scope, ref.map);
+  /** Shows a saved, copied, or deleted value in the list of its map. */
+  function changed(id: string, key: string, value: string | undefined): void {
     const map = mapOf(id);
     if (!map?.entries) return;
-    const others = map.entries.filter(entry => entry.name !== ref.key);
+    const others = map.entries.filter(entry => entry.name !== key);
     update(id, {
       entries:
         value === undefined
           ? others
-          : [...others, kvmEntry({ name: ref.key, value }, map.masked)].sort(
+          : [...others, kvmEntry({ name: key, value }, map.masked)].sort(
               byName,
             ),
     });
+  }
+
+  /** Compares the values of the current comparison again and posts them. */
+  function showDifferences(): void {
+    if (!state?.compare || !comparison) return;
+    const { here, there, masked } = comparison;
+    const difference = (name: string, value: string): KvmDifference => {
+      const other = there.get(name);
+      if (other === undefined) return 'missing';
+      if (masked) return 'unknown';
+      return other === value ? 'same' : 'differs';
+    };
+    state = {
+      ...state,
+      compare: {
+        ...state.compare,
+        loading: false,
+        entries: [...here].map(([name, value]) => ({
+          name,
+          difference: difference(name, value),
+        })),
+        only: [...there]
+          .filter(([name]) => !here.has(name))
+          .map(([name, value]) => kvmEntry({ name, value }, masked))
+          .sort(byName),
+      },
+    };
+    schedulePost();
+  }
+
+  /**
+   * Compares a map with the map of its name in another environment, which
+   * the user chooses when there are several; an empty one ends it.
+   */
+  async function compare(map: KvmMap, environment?: string): Promise<void> {
+    const current = controller;
+    if (!state || !current || map.scope.kind !== 'environment') return;
+    if (environment === '') {
+      comparison = undefined;
+      state = { ...state, compare: undefined };
+      post();
+      return;
+    }
+    const here = map.scope;
+    const others = (host.snapshot().overview?.environments ?? [])
+      .map(item => item.name)
+      .filter(name => name !== here.name);
+    let other =
+      environment !== undefined && others.includes(environment)
+        ? environment
+        : undefined;
+    if (!other) {
+      other =
+        others.length === 1
+          ? others[0]
+          : await vscode.window.showQuickPick(others, {
+              title: `Compare ${map.name}`,
+              placeHolder: `The environment to compare ${here.name} with`,
+            });
+    }
+    if (!other || !state) return;
+    const { organization } = state;
+    state = {
+      ...state,
+      compare: {
+        map: map.id,
+        environment: other,
+        loading: true,
+        entries: [],
+        only: [],
+      },
+    };
+    post();
+    const there: KvmScope = { kind: 'environment', name: other };
+    try {
+      const client = await host.client(current.signal);
+      const [hereDetails, hereList, thereDetails, thereList] =
+        await Promise.allSettled([
+          client.keyValueMap(organization, here, map.name),
+          client.keyValueEntries(organization, here, map.name),
+          client.keyValueMap(organization, there, map.name),
+          client.keyValueEntries(organization, there, map.name),
+        ]);
+      if (
+        current.signal.aborted ||
+        state?.compare?.map !== map.id ||
+        state.compare.environment !== other
+      ) {
+        return;
+      }
+      if (hereList.status === 'rejected') throw hereList.reason;
+      // A map missing there compares as if it were empty
+      let note: string | undefined;
+      let thereValues: [string, string][] = [];
+      if (thereList.status === 'fulfilled') {
+        thereValues = thereList.value.map(entry => [entry.name, entry.value]);
+      } else if (
+        thereList.reason instanceof ApigeeError &&
+        thereList.reason.status === 404
+      ) {
+        note = `${other} has no map named ${map.name}.`;
+      } else {
+        throw thereList.reason;
+      }
+      const masked =
+        (hereDetails.status === 'fulfilled' &&
+          Boolean(hereDetails.value.maskedValues)) ||
+        (thereDetails.status === 'fulfilled' &&
+          Boolean(thereDetails.value.maskedValues)) ||
+        hereList.value.some(entry => maskedValue(entry.value));
+      comparison = {
+        map: map.id,
+        environment: other,
+        here: new Map(hereList.value.map(entry => [entry.name, entry.value])),
+        there: new Map(thereValues),
+        masked,
+      };
+      state = {
+        ...state,
+        compare: { ...state.compare, ...(note && { note }) },
+      };
+      showDifferences();
+    } catch (error) {
+      if (current.signal.aborted || !state) return;
+      state = {
+        ...state,
+        compare: {
+          map: map.id,
+          environment: other,
+          loading: false,
+          entries: [],
+          only: [],
+          note: `The comparison failed: ${errorText(error)}`,
+        },
+      };
+      post();
+    }
+  }
+
+  /** A formatted, read-only value for the comparison editor. */
+  function viewOf(
+    environment: string,
+    map: string,
+    key: string,
+    value: string,
+  ) {
+    const format = valueFormat(value);
+    const extension =
+      format === 'json' || format === 'jwks'
+        ? '.json'
+        : format === 'xml'
+          ? '.xml'
+          : '';
+    const uri = vscode.Uri.from({
+      scheme: viewScheme,
+      path: `/${environment}/${map}/${key}${extension}`,
+    });
+    views.set(uri.toString(), formatValue(value) ?? value);
+    viewChanged.fire(uri);
+    return uri;
+  }
+
+  /** Shows the values of an entry in both environments side by side. */
+  async function diff(map: KvmMap, key: string): Promise<void> {
+    if (
+      !comparison ||
+      comparison.map !== map.id ||
+      comparison.masked ||
+      map.scope.kind !== 'environment'
+    ) {
+      return;
+    }
+    const here = map.scope.name;
+    const other = comparison.environment;
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      viewOf(here, map.name, key, comparison.here.get(key) ?? ''),
+      viewOf(other, map.name, key, comparison.there.get(key) ?? ''),
+      `${key} (${here} ↔ ${other})`,
+      { viewColumn: host.column(), preview: true },
+    );
+  }
+
+  /** Copies a value to the compared environment, or from it, once confirmed. */
+  async function copy(
+    map: KvmMap,
+    key: string,
+    to: 'there' | 'here',
+  ): Promise<void> {
+    if (
+      !state ||
+      !comparison ||
+      comparison.map !== map.id ||
+      comparison.masked ||
+      map.scope.kind !== 'environment'
+    ) {
+      return;
+    }
+    const { organization } = state;
+    const current = comparison;
+    const there: KvmScope = { kind: 'environment', name: current.environment };
+    const [source, target, scope] =
+      to === 'there'
+        ? [current.here, current.there, there]
+        : [current.there, current.here, map.scope];
+    const value = source.get(key);
+    if (value === undefined) return;
+    const environment = scopeLabel(scope);
+    const exists = target.has(key);
+    const confirmed = await confirm(
+      `Copy ${key} to ${environment}?`,
+      [
+        exists
+          ? `This replaces its value in ${environment}.`
+          : `It is created in ${environment}.`,
+        protectedNote(scope),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      'Copy',
+    );
+    if (!confirmed) return;
+    try {
+      const client = await host.client();
+      const entry = { name: key, value };
+      if (exists) {
+        await client.updateKeyValueEntry(organization, scope, map.name, entry);
+      } else {
+        await client.createKeyValueEntry(organization, scope, map.name, entry);
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `Could not copy ${key}: ${errorText(error)}`,
+      );
+      return;
+    }
+    target.set(key, value);
+    if (to === 'here') changed(map.id, key, value);
+    if (comparison === current) showDifferences();
+    vscode.window.setStatusBarMessage(`Copied ${key} to ${environment}`, 5000);
+  }
+
+  // Saved and deleted entries show at once, also in a comparison
+  host.files.onDidChange(({ ref, value }) => {
+    if (!state || state.organization !== ref.organization) return;
+    const id = kvmMapId(ref.scope, ref.map);
+    changed(id, ref.key, value);
+    if (!comparison || ref.scope.kind !== 'environment') return;
+    const compared = mapOf(comparison.map);
+    if (compared?.name !== ref.map) return;
+    const side =
+      comparison.map === id
+        ? comparison.here
+        : ref.scope.name === comparison.environment
+          ? comparison.there
+          : undefined;
+    if (!side) return;
+    if (value === undefined) side.delete(ref.key);
+    else side.set(ref.key, value);
+    showDifferences();
   });
 
   return {
@@ -514,9 +853,44 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         await newMap();
         return;
       }
+      if (message.type === 'kvmOpenPolicy') {
+        // Only policies that the scan found
+        const policy =
+          typeof message.path === 'string'
+            ? policies.get(message.path)
+            : undefined;
+        if (policy) {
+          await vscode.window.showTextDocument(vscode.Uri.file(policy), {
+            viewColumn: host.column(),
+            preview: true,
+          });
+        }
+        return;
+      }
       const map = mapOf(message.map);
       if (!map) return;
       switch (message.type) {
+        case 'kvmCompare':
+          await compare(
+            map,
+            typeof message.environment === 'string'
+              ? message.environment
+              : undefined,
+          );
+          break;
+        case 'kvmDiff':
+          if (typeof message.entry === 'string') {
+            await diff(map, message.entry);
+          }
+          break;
+        case 'kvmCopy':
+          if (
+            typeof message.entry === 'string' &&
+            (message.to === 'there' || message.to === 'here')
+          ) {
+            await copy(map, message.entry, message.to);
+          }
+          break;
         case 'kvmSelect':
           await read(map.id);
           break;
@@ -559,6 +933,8 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       clearTimeout(postTimer);
       postTimer = undefined;
       reads = new Map();
+      policies = new Map();
+      comparison = undefined;
       state = undefined;
     },
   };

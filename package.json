@@ -148,6 +148,16 @@
         "command": "apigeeTools.deleteKvmEntry",
         "title": "Delete Entry",
         "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.copyKvmEntryThere",
+        "title": "Copy to Compared Environment",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.copyKvmEntryHere",
+        "title": "Copy from Compared Environment",
+        "category": "Apigee Tools"
       }
     ],
     "menus": {
@@ -174,6 +184,14 @@
         },
         {
           "command": "apigeeTools.deleteKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryThere",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryHere",
           "when": "false"
         }
       ],
@@ -207,13 +225,23 @@
         },
         {
           "command": "apigeeTools.openKvmEntry",
-          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry'",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed",
           "group": "entry@1"
         },
         {
           "command": "apigeeTools.deleteKvmEntry",
-          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry'",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed",
           "group": "entry@2"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryThere",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmCopyThere",
+          "group": "copy@1"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryHere",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmCopyHere",
+          "group": "copy@2"
         }
       ]
     }

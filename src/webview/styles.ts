@@ -1703,4 +1703,38 @@ export const styles = css`
   .kvm-none {
     padding: 8px 0;
   }
+
+  .kvm-entries .kvm-compared {
+    width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kvm-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  /* A toggle that is on, such as Compare, as VS Code draws its input options */
+  .icon-button.pressed {
+    outline: 1px solid var(--vscode-inputOption-activeBorder, transparent);
+    outline-offset: -1px;
+    background: var(--vscode-inputOption-activeBackground);
+    color: var(--vscode-inputOption-activeForeground, inherit);
+  }
+
+  .icon-button.pressed vscode-icon {
+    color: inherit;
+  }
+
+  .kvm-missing .link,
+  .kvm-only th {
+    color: var(--at-text-muted);
+  }
+
+  .kvm-uses li {
+    gap: 4px 10px;
+  }
 `;

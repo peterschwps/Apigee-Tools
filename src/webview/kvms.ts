@@ -4,14 +4,18 @@
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing } from 'lit';
 import type {
+  KvmComparison,
+  KvmDifference,
   KvmEntry,
   KvmMap,
   KvmState,
+  KvmUse,
   ValueFormat,
   WebviewMessage,
 } from '../protocol';
 import {
   columnFilter,
+  none,
   signs,
   statusIcon,
   type Loaded,
@@ -95,7 +99,7 @@ export function kvmTab(
       <div class="kvm-main">
         ${
           selected
-            ? mapPane(state, selected, view, actions)
+            ? mapPane(snapshot, state, selected, view, actions)
             : html`<p class="muted kvm-none">
                 Neither ${state.environment} nor the organization has key value
                 maps yet.
@@ -250,8 +254,76 @@ function scopeOf(map: KvmMap): string {
   }
 }
 
+/** A key that deployed policies read but the map lacks, with its readers. */
+type MissingKey = { name: string; readers: string[] };
+
+/** The policies of the workspace that use a map. */
+function usesOf(state: KvmState, map: KvmMap): KvmUse[] {
+  return state.uses.filter(use => {
+    if (use.map !== map.name) return false;
+    switch (map.scope.kind) {
+      case 'environment':
+        return use.scope === 'environment';
+      case 'organization':
+        return use.scope === 'organization';
+      case 'apiProxy':
+        return (
+          use.scope === 'apiproxy' &&
+          use.kind === 'apis' &&
+          use.bundle === map.scope.name
+        );
+    }
+  });
+}
+
+/** The environment in which a map's entries are read at runtime. */
+function runtimeOf(state: KvmState, map: KvmMap): string {
+  return map.scope.kind === 'environment' ? map.scope.name : state.environment;
+}
+
+/** Whether a bundle of a use is deployed in an environment. */
+function deployed(snapshot: Loaded, use: KvmUse, environment: string) {
+  return snapshot.rows.some(
+    row =>
+      row.kind === use.kind &&
+      row.name === use.bundle &&
+      Object.hasOwn(row.cells, environment),
+  );
+}
+
+/** Keys that the policies deployed in the environment read, but the map lacks. */
+function missingKeys(
+  snapshot: Loaded,
+  state: KvmState,
+  map: KvmMap,
+): MissingKey[] {
+  if (!map.entries) return [];
+  const environment = runtimeOf(state, map);
+  const names = new Set(map.entries.map(entry => entry.name));
+  const missing = new Map<string, string[]>();
+  for (const use of usesOf(state, map)) {
+    if (!deployed(snapshot, use, environment)) continue;
+    for (const key of use.reads) {
+      if (names.has(key)) continue;
+      missing.set(key, [
+        ...(missing.get(key) ?? []),
+        `${use.bundle} (${use.policy})`,
+      ]);
+    }
+  }
+  return [...missing].map(([name, readers]) => ({ name, readers }));
+}
+
+/** How long a policy caches values, such as "5 min". */
+function duration(seconds: number): string {
+  return seconds >= 60 && seconds % 60 === 0
+    ? `${seconds / 60} min`
+    : `${seconds} s`;
+}
+
 /** The chosen map: its entries, filtered by name, value, and format. */
 function mapPane(
+  snapshot: Loaded,
   state: KvmState,
   map: KvmMap,
   view: KvmView,
@@ -259,13 +331,27 @@ function mapPane(
 ) {
   const { organization } = state;
   const query = view.kvmFilter.trim().toLowerCase();
+  const matches = (name: string, value?: string) =>
+    name.toLowerCase().includes(query) ||
+    Boolean(value?.toLowerCase().includes(query));
   const entries = map.entries ?? [];
   const shown = entries.filter(
     entry =>
-      (entry.name.toLowerCase().includes(query) ||
-        Boolean(entry.value?.toLowerCase().includes(query))) &&
+      matches(entry.name, entry.value) &&
       (!view.kvmFormats.length || view.kvmFormats.includes(entry.format)),
   );
+  const compare = state.compare?.map === map.id ? state.compare : undefined;
+  // Comparing makes sense between environments, with another one to compare
+  const comparable =
+    map.scope.kind === 'environment' &&
+    snapshot.overview.environments.length > 1;
+  const compareLabel = compare
+    ? `Stop comparing with ${compare.environment}`
+    : 'Compare with another environment';
+  const missing = view.kvmFormats.length
+    ? []
+    : missingKeys(snapshot, state, map).filter(key => matches(key.name));
+  const uses = usesOf(state, map);
   return html`
     <div class="toolbar">
       <vscode-textfield
@@ -297,30 +383,134 @@ function mapPane(
           ${iconButton('add', 'New Entry', () =>
             actions.send({ type: 'kvmNewEntry', organization, map: map.id }),
           )}
+          ${
+            comparable
+              ? html`<button
+                  class="icon-button ${compare ? 'pressed' : ''}"
+                  data-tooltip=${compareLabel}
+                  aria-label=${compareLabel}
+                  aria-pressed=${compare ? 'true' : 'false'}
+                  @click=${() =>
+                    actions.send({
+                      type: 'kvmCompare',
+                      organization,
+                      map: map.id,
+                      ...(compare && { environment: '' }),
+                    })}
+                >
+                  <vscode-icon name="git-compare"></vscode-icon>
+                </button>`
+              : nothing
+          }
           ${iconButton('trash', 'Delete Map', () =>
             actions.send({ type: 'kvmDeleteMap', organization, map: map.id }),
           )}
         </div>
       </div>
       ${
+        compare?.note
+          ? html`<p class="kvm-note">
+              ${statusIcon(signs.unknown)} ${compare.note}
+            </p>`
+          : nothing
+      }
+      ${
         map.error
           ? html`<p class="kvm-error">
               ${statusIcon(signs.error)} ${map.error}
             </p>`
           : map.entries
-            ? entryTable(organization, map, shown, view, actions)
+            ? entryTable(
+                organization,
+                map,
+                shown,
+                missing,
+                compare,
+                view,
+                actions,
+              )
             : html`<div class="loading" role="status">
                 <vscode-progress-ring></vscode-progress-ring>Reading entries…
               </div>`
       }
     </section>
+    <section class="card">
+      <div class="card-head"><h3>Used By</h3></div>
+      ${
+        uses.length
+          ? html`<ul class="relation-list kvm-uses">
+              ${uses.map(use =>
+                useItem(
+                  snapshot,
+                  organization,
+                  use,
+                  runtimeOf(state, map),
+                  actions,
+                ),
+              )}
+            </ul>`
+          : html`<p class="muted">
+              No proxy or shared flow in the workspace uses this map.
+            </p>`
+      }
+    </section>
   `;
 }
+
+/** A policy that uses the map: what it reads and how long it caches. */
+function useItem(
+  snapshot: Loaded,
+  organization: string,
+  use: KvmUse,
+  environment: string,
+  actions: KvmActions,
+) {
+  const facts = [
+    use.policy,
+    use.reads.length ? `reads ${use.reads.join(', ')}` : '',
+    use.dynamic ? 'names keys at runtime' : '',
+    use.writes ? 'writes entries' : '',
+    use.expiry !== undefined ? `caches ${duration(use.expiry)}` : '',
+    deployed(snapshot, use, environment)
+      ? ''
+      : `not deployed in ${environment}`,
+  ].filter(Boolean);
+  return html`<li>
+    <button
+      class="link"
+      data-tooltip=${`Open ${use.policy}`}
+      @click=${() =>
+        actions.send({ type: 'kvmOpenPolicy', organization, path: use.path })}
+    >
+      ${use.bundle}
+    </button>
+    <span class="muted">${facts.join(' · ')}</span>
+  </li>`;
+}
+
+/** How an entry compares, by its difference. */
+const differences: Readonly<
+  Record<KvmDifference, (environment: string) => StatusInfo>
+> = {
+  same: environment => ({ label: `Same in ${environment}`, ...signs.good }),
+  differs: environment => ({
+    label: `Differs in ${environment}`,
+    ...signs.differs,
+  }),
+  missing: environment => ({ label: `Not in ${environment}`, ...signs.none }),
+  only: environment => ({ label: `Only in ${environment}`, ...signs.differs }),
+  unknown: () => ({
+    label: 'Masked, so the values cannot be compared',
+    ...signs.unknown,
+  }),
+};
 
 function entryTable(
   organization: string,
   map: KvmMap,
   shown: KvmEntry[],
+  missing: MissingKey[],
+  compare: KvmComparison | undefined,
   view: KvmView,
   actions: KvmActions,
 ) {
@@ -336,9 +526,18 @@ function entryTable(
       .filter(format => map.entries?.some(entry => entry.format === format))
       .map(format => [format, formats[format]]),
   ) as Record<ValueFormat, StatusInfo>;
+  const query = view.kvmFilter.trim().toLowerCase();
+  const only = (compare?.only ?? []).filter(
+    entry =>
+      (entry.name.toLowerCase().includes(query) ||
+        Boolean(entry.value?.toLowerCase().includes(query))) &&
+      (!view.kvmFormats.length || view.kvmFormats.includes(entry.format)),
+  );
+  const columns = compare ? 4 : 3;
+  const rows = sorted.length + missing.length + only.length;
   return html`
     <div class="table-scroll">
-      <table class="deployments kvm-entries">
+      <table class="deployments kvm-entries ${compare ? 'compared' : ''}">
         <caption class="sr-only">
           Entries of ${map.name}
         </caption>
@@ -379,15 +578,36 @@ function entryTable(
               </span>
             </th>
             <th scope="col">Value</th>
+            ${
+              compare
+                ? html`<th scope="col" class="icon-cell kvm-compared">
+                    <span class="column-head">
+                      ${compare.environment}
+                      ${
+                        compare.loading
+                          ? html`<span data-tooltip="Comparing…"
+                              >${statusIcon(signs.loading)}</span
+                            >`
+                          : nothing
+                      }
+                    </span>
+                  </th>`
+                : nothing
+            }
           </tr>
         </thead>
         <tbody>
+          ${sorted.map(entry =>
+            entryRow(organization, map, entry, compare, actions),
+          )}
+          ${missing.map(key => missingRow(organization, map, key, columns, actions))}
+          ${only.map(entry => onlyRow(organization, map, entry, compare, actions))}
           ${
-            sorted.length
-              ? sorted.map(entry => entryRow(organization, map, entry, actions))
+            rows
+              ? nothing
               : html`
                   <tr>
-                    <td class="empty" colspan="3">
+                    <td class="empty" colspan=${columns}>
                       ${
                         map.entries?.length
                           ? 'No results match the current filters.'
@@ -403,10 +623,49 @@ function entryTable(
   `;
 }
 
+/** The cell of a comparison; a difference opens both values side by side. */
+function differenceCell(
+  organization: string,
+  map: KvmMap,
+  name: string,
+  difference: KvmDifference | undefined,
+  compare: KvmComparison,
+  actions: KvmActions,
+) {
+  if (!difference) {
+    return html`<td class="icon-cell" data-tooltip="Comparing…">
+      ${statusIcon(signs.loading)}<span class="sr-only">Comparing…</span>
+    </td>`;
+  }
+  const sign = differences[difference](compare.environment);
+  if (difference !== 'differs' && difference !== 'only') {
+    return html`<td class="icon-cell" data-tooltip=${sign.label}>
+      ${statusIcon(sign)}<span class="sr-only">${sign.label}</span>
+    </td>`;
+  }
+  return html`<td class="icon-cell">
+    <button
+      class="icon-button"
+      data-tooltip=${`${sign.label}\nClick to compare`}
+      aria-label=${`${sign.label}. Compare ${name}`}
+      @click=${() =>
+        actions.send({
+          type: 'kvmDiff',
+          organization,
+          map: map.id,
+          entry: name,
+        })}
+    >
+      ${statusIcon(sign)}
+    </button>
+  </td>`;
+}
+
 function entryRow(
   organization: string,
   map: KvmMap,
   entry: KvmEntry,
+  compare: KvmComparison | undefined,
   actions: KvmActions,
 ) {
   const format = formats[entry.format];
@@ -414,8 +673,17 @@ function entryRow(
   const hiddenTip = map.masked
     ? 'Apigee masks the values of this map. Open the entry to replace its value.'
     : 'Hidden, as it looks like a secret. Open the entry to see it.';
+  const difference = compare?.entries.find(
+    item => item.name === entry.name,
+  )?.difference;
   return html`
-    <tr data-map=${map.id} data-entry=${entry.name}>
+    <tr
+      data-map=${map.id}
+      data-entry=${entry.name}
+      data-listed="true"
+      data-copy-there=${difference === 'differs' || difference === 'missing' ? 'true' : nothing}
+      data-copy-here=${difference === 'differs' ? 'true' : nothing}
+    >
       <th scope="row">
         <span class="kvm-entry">
           <button
@@ -456,6 +724,80 @@ function entryRow(
             : entry.value
         }
       </td>
+      ${
+        compare
+          ? differenceCell(
+              organization,
+              map,
+              entry.name,
+              compare.loading ? undefined : difference,
+              compare,
+              actions,
+            )
+          : nothing
+      }
+    </tr>
+  `;
+}
+
+/** A key that deployed policies read but the map lacks; a click creates it. */
+function missingRow(
+  organization: string,
+  map: KvmMap,
+  key: MissingKey,
+  columns: number,
+  actions: KvmActions,
+) {
+  const tooltip = `Read by ${key.readers.join(', ')}, but missing\nClick to create it`;
+  return html`
+    <tr class="kvm-missing">
+      <th scope="row">
+        <span class="kvm-entry">
+          <button
+            class="link"
+            data-tooltip=${tooltip}
+            @click=${() =>
+              actions.send({
+                type: 'kvmNewEntry',
+                organization,
+                map: map.id,
+                entry: key.name,
+              })}
+          >
+            ${key.name}
+          </button>
+          ${statusIcon(signs.warning)}<span class="sr-only">${tooltip}</span>
+        </span>
+      </th>
+      <td class="icon-cell">${none()}</td>
+      <td class="kvm-value muted" colspan=${columns - 2}>Missing</td>
+    </tr>
+  `;
+}
+
+/** An entry that only the compared environment has. */
+function onlyRow(
+  organization: string,
+  map: KvmMap,
+  entry: KvmEntry,
+  compare: KvmComparison | undefined,
+  actions: KvmActions,
+) {
+  if (!compare) return nothing;
+  const format = formats[entry.format];
+  return html`
+    <tr
+      class="kvm-only"
+      data-map=${map.id}
+      data-entry=${entry.name}
+      data-copy-here="true"
+    >
+      <th scope="row" class="muted">${entry.name}</th>
+      <td class="icon-cell" data-tooltip=${format.label}>
+        ${statusIcon(format)}<span class="sr-only">${format.label}</span>
+      </td>
+      <td class="kvm-value muted">${entry.value ?? hidden}</td>
+      ${differenceCell(organization, map, entry.name, 'only', compare, actions)}
     </tr>
   `;
 }

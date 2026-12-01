@@ -214,6 +214,46 @@ export type KvmMap = {
   error?: string;
 };
 
+/** A KeyValueMapOperations policy of a bundle in the workspace. */
+export type KvmUse = {
+  kind: Kind;
+  bundle: string;
+  /** Workspace-relative path of the policy, which opens it. */
+  path: string;
+  policy: string;
+  map: string;
+  scope: 'organization' | 'environment' | 'apiproxy' | 'policy';
+  /** The keys that it reads. */
+  reads: string[];
+  /** Whether a key is named only at runtime. */
+  dynamic: boolean;
+  /** Whether it puts or deletes entries. */
+  writes: boolean;
+  /** Seconds for which it caches values; absent when set at runtime. */
+  expiry?: number;
+};
+
+/** How an entry compares with the same map in another environment. */
+export type KvmDifference =
+  | 'same'
+  | 'differs'
+  | 'missing'
+  | 'only'
+  /** Values of a masked map cannot be compared. */
+  | 'unknown';
+
+/** A map compared with the map of the same name in another environment. */
+export type KvmComparison = {
+  map: string;
+  environment: string;
+  loading: boolean;
+  entries: { name: string; difference: KvmDifference }[];
+  /** Entries that only the other environment has. */
+  only: KvmEntry[];
+  /** Why there is nothing to compare, such as a map missing there. */
+  note?: string;
+};
+
 /** What the Key Value Maps tab shows: the maps of an environment. */
 export type KvmState = {
   organization: string;
@@ -226,6 +266,9 @@ export type KvmState = {
   proxies: 'idle' | 'loading' | 'loaded';
   /** A map to choose, such as one just created; the tab chooses it once. */
   focus?: string;
+  /** The policies of the workspace that use key value maps. */
+  uses: KvmUse[];
+  compare?: KvmComparison;
   notes: Note[];
 };
 
@@ -421,7 +464,25 @@ export type WebviewMessage =
   | { type: 'kvmNewEntry'; organization: string; map: string; entry?: string }
   | { type: 'kvmDelete'; organization: string; map: string; entry: string }
   | { type: 'kvmNewMap'; organization: string }
-  | { type: 'kvmDeleteMap'; organization: string; map: string };
+  | { type: 'kvmDeleteMap'; organization: string; map: string }
+  // Compares a map with another environment; an empty environment ends it,
+  // an absent one lets the user choose
+  | {
+      type: 'kvmCompare';
+      organization: string;
+      map: string;
+      environment?: string;
+    }
+  | { type: 'kvmDiff'; organization: string; map: string; entry: string }
+  | {
+      type: 'kvmCopy';
+      organization: string;
+      map: string;
+      entry: string;
+      /** To the compared environment, or from it. */
+      to: 'there' | 'here';
+    }
+  | { type: 'kvmOpenPolicy'; organization: string; path: string };
 
 /**
  * Names an endpoint by its kind and its name; an endpoint named default, as

@@ -376,6 +376,9 @@ class ApigeeDashboard extends LitElement {
           organization: this.snapshot.organization,
           map: entry.dataset.map,
           entry: entry.dataset.entry,
+          kvmListed: entry.dataset.listed === 'true',
+          kvmCopyThere: entry.dataset.copyThere === 'true',
+          kvmCopyHere: entry.dataset.copyHere === 'true',
           preventDefaultContextMenuItems: true,
         });
       } else {
