@@ -1,5 +1,18 @@
 import type { TokenSource } from './gcloud';
-import type { Cell, DeploymentState, Kind, Overview, Row } from './protocol';
+import type {
+  ApiKey,
+  App,
+  Cell,
+  DeploymentState,
+  FlowHookPoint,
+  KeyRef,
+  Kind,
+  Overview,
+  Owner,
+  Product,
+  Relationships,
+  Row,
+} from './protocol';
 
 /** Reports a failed Apigee API request with a hint on how to resolve it. */
 export class ApigeeError extends Error {
@@ -32,6 +45,81 @@ type Deployment = {
   deployStartTime?: string;
   proxyDeploymentType?: string;
 };
+
+type Attribute = { name?: string; value?: string };
+
+/** Operations of an API product; `apiSource` names a proxy. */
+type OperationGroup = {
+  operationConfigType?: string;
+  operationConfigs?: { apiSource?: string }[];
+};
+
+/**
+ * An API product. Its operation groups, such as `operationGroup` and
+ * `graphqlOperationGroup`, sit beside the listed fields.
+ */
+type ApiProduct = {
+  name: string;
+  displayName?: string;
+  approvalType?: string;
+  environments?: string[];
+  proxies?: string[];
+  quota?: string;
+  quotaInterval?: string;
+  quotaTimeUnit?: string;
+  attributes?: Attribute[];
+  [group: string]: unknown;
+};
+
+type Developer = {
+  developerId?: string;
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  status?: string;
+  createdAt?: string;
+  attributes?: Attribute[];
+};
+
+type AppGroup = {
+  name: string;
+  displayName?: string;
+  status?: string;
+  createdAt?: string;
+  attributes?: Attribute[];
+};
+
+/** A credential without its secret, which is dropped on arrival. */
+type Credential = {
+  consumerKey?: string;
+  status?: string;
+  issuedAt?: string;
+  expiresAt?: string;
+  apiProducts?: { apiproduct?: string; status?: string }[];
+};
+
+/** An app of a developer or an app group, with its credentials. */
+type ConsumerApp = {
+  appId: string;
+  name?: string;
+  developerId?: string;
+  developerEmail?: string;
+  appGroup?: string;
+  status?: string;
+  createdAt?: string;
+  attributes?: Attribute[];
+  credentials?: Credential[];
+};
+
+export const flowHookPoints: readonly FlowHookPoint[] = [
+  'PreProxyFlowHook',
+  'PreTargetFlowHook',
+  'PostTargetFlowHook',
+  'PostProxyFlowHook',
+];
+
+// Apigee lists at most this many products or developers per request
+const listLimit = 1000;
 
 /** The status of one deployment, which list requests leave out. */
 export type DeploymentStatus = {
@@ -157,9 +245,12 @@ export function apigeeClient(
   /** Collects the items of all pages of a list request. */
   async function pages<T>(path: string, key: string): Promise<T[]> {
     const items: T[] = [];
+    const separator = path.includes('?') ? '&' : '?';
     let pageToken = '';
     do {
-      const query = pageToken ? `?pageToken=${encode(pageToken)}` : '';
+      const query = pageToken
+        ? `${separator}pageToken=${encode(pageToken)}`
+        : '';
       const page = await json<Record<string, unknown>>(`${path}${query}`);
       items.push(...((page[key] as T[] | undefined) ?? []));
       pageToken = (page.nextPageToken as string | undefined) ?? '';
@@ -244,7 +335,267 @@ export function apigeeClient(
         '*/*',
       );
     },
+
+    /**
+     * Returns every API product with details, read by name in pages whose
+     * first item repeats the last one of the previous page.
+     */
+    async products(name: string): Promise<ApiProduct[]> {
+      const products: ApiProduct[] = [];
+      let startKey = '';
+      for (;;) {
+        const query = startKey ? `&startKey=${encode(startKey)}` : '';
+        const list = await json<{ apiProduct?: ApiProduct[] }>(
+          `${organization(name)}/apiproducts?expand=true&count=${listLimit}${query}`,
+        );
+        const page = list.apiProduct ?? [];
+        const fresh =
+          startKey && page[0]?.name === startKey ? page.slice(1) : page;
+        products.push(...fresh);
+        if (page.length < listLimit || !fresh.length) return products;
+        startKey = page[page.length - 1].name;
+      }
+    },
+
+    /**
+     * Returns the developers with details. Apigee cannot page such a list, so
+     * it holds at most 1,000.
+     */
+    async developers(name: string): Promise<Developer[]> {
+      const list = await json<{ developer?: Developer[] }>(
+        `${organization(name)}/developers?expand=true`,
+      );
+      return list.developer ?? [];
+    },
+
+    appGroups: (name: string) =>
+      pages<AppGroup>(`${organization(name)}/appgroups`, 'appGroups'),
+
+    /**
+     * Returns every app, approved or revoked, with its credentials; listed by
+     * page size, Apigee returns apps in full. Secrets are dropped here.
+     */
+    async apps(name: string): Promise<ConsumerApp[]> {
+      const apps = await pages<ConsumerApp>(
+        `${organization(name)}/apps?pageSize=${listLimit}`,
+        'app',
+      );
+      return apps.map(app => ({
+        ...app,
+        credentials: app.credentials?.map(credential => ({
+          consumerKey: credential.consumerKey,
+          status: credential.status,
+          issuedAt: credential.issuedAt,
+          expiresAt: credential.expiresAt,
+          apiProducts: credential.apiProducts,
+        })),
+      }));
+    },
+
+    /** Returns the shared flow attached to a flow hook, if any. */
+    flowHook: (name: string, environment: string, point: FlowHookPoint) =>
+      json<{ sharedFlow?: string; continueOnError?: boolean }>(
+        `${organization(name)}/environments/${encode(environment)}/flowhooks/${encode(point)}`,
+      ),
   };
+}
+
+/**
+ * Loads the shared flows attached to the flow hooks of each environment,
+ * leaving out the hooks without one.
+ */
+export async function loadFlowHooks(
+  client: ApigeeClient,
+  name: string,
+  environments: readonly string[],
+): Promise<Record<string, Partial<Record<FlowHookPoint, string>>>> {
+  const entries = await Promise.all(
+    environments.map(async environment => {
+      const hooks = await Promise.all(
+        flowHookPoints.map(async point => {
+          const { sharedFlow } = await client.flowHook(
+            name,
+            environment,
+            point,
+          );
+          return [point, sharedFlow] as const;
+        }),
+      );
+      return [
+        environment,
+        Object.fromEntries(hooks.filter(([, sharedFlow]) => sharedFlow)),
+      ] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Builds the relationships model from the lists that loaded, and an index of
+ * the full API keys for the key search. The model carries only the last four
+ * characters of each key; shared flow calls are added later.
+ */
+export function relationshipsOf(
+  organization: string,
+  lists: {
+    products?: ApiProduct[];
+    developers?: Developer[];
+    appGroups?: AppGroup[];
+    apps?: ConsumerApp[];
+    hooks: Relationships['hooks'];
+  },
+): { relationships: Relationships; keyOwners: Map<string, KeyRef> } {
+  const owners = new Map<string, Owner>();
+  for (const developer of lists.developers ?? []) {
+    const id = `developer/${developer.developerId ?? developer.email}`;
+    owners.set(id, {
+      id,
+      kind: 'developer',
+      name: developer.email,
+      displayName:
+        [developer.firstName, developer.lastName].filter(Boolean).join(' ') ||
+        undefined,
+      status: oneOf(developer.status, ['active', 'inactive']),
+      createdAt: timestamp(developer.createdAt),
+      attributes: attributesOf(developer.attributes),
+    });
+  }
+  for (const group of lists.appGroups ?? []) {
+    const id = `appgroup/${group.name}`;
+    owners.set(id, {
+      id,
+      kind: 'appGroup',
+      name: group.name,
+      displayName: group.displayName,
+      status: oneOf(group.status, ['active', 'inactive']),
+      createdAt: timestamp(group.createdAt),
+      attributes: attributesOf(group.attributes),
+    });
+  }
+
+  const keyOwners = new Map<string, KeyRef>();
+  const apps = new Map<string, App>();
+  for (const app of lists.apps ?? []) {
+    if (apps.has(app.appId)) continue;
+    const owner = app.appGroup
+      ? `appgroup/${app.appGroup}`
+      : app.developerId
+        ? `developer/${app.developerId}`
+        : '';
+    // An owner that only the app names still shows, without details
+    if (owner && !owners.has(owner)) {
+      owners.set(owner, {
+        id: owner,
+        kind: app.appGroup ? 'appGroup' : 'developer',
+        name: app.appGroup ?? app.developerEmail ?? app.developerId ?? owner,
+        attributes: [],
+      });
+    }
+    const keys = (app.credentials ?? []).map((credential, index): ApiKey => {
+      const key = credential.consumerKey ?? '';
+      if (key) keyOwners.set(key, { app: app.appId, key: index });
+      return {
+        hint: key.slice(-4),
+        status: oneOf(credential.status, ['approved', 'revoked']),
+        issuedAt: timestamp(credential.issuedAt),
+        expiresAt: timestamp(credential.expiresAt),
+        products: (credential.apiProducts ?? []).flatMap(product =>
+          product.apiproduct
+            ? [
+                {
+                  name: product.apiproduct,
+                  status: oneOf(product.status, [
+                    'approved',
+                    'pending',
+                    'revoked',
+                  ]),
+                },
+              ]
+            : [],
+        ),
+      };
+    });
+    apps.set(app.appId, {
+      id: app.appId,
+      name: app.name ?? app.appId,
+      owner,
+      status: oneOf(app.status, ['approved', 'revoked']),
+      createdAt: timestamp(app.createdAt),
+      attributes: attributesOf(app.attributes),
+      keys,
+    });
+  }
+
+  return {
+    relationships: {
+      organization,
+      owners: [...owners.values()].sort(byName),
+      ...(lists.apps && { apps: [...apps.values()].sort(byName) }),
+      ...(lists.products && {
+        products: lists.products.map(productOf).sort(byName),
+      }),
+      calls: {},
+      hooks: lists.hooks,
+      notes: [],
+    },
+    keyOwners,
+  };
+}
+
+/**
+ * Converts an API product. Its proxies include the sources of its operations;
+ * operations of remote services name Envoy services, not proxies.
+ */
+function productOf(product: ApiProduct): Product {
+  const proxies = new Set(product.proxies ?? []);
+  for (const [key, group] of Object.entries(product)) {
+    if (!/operationgroup$/i.test(key) || !group || typeof group !== 'object') {
+      continue;
+    }
+    const operations = group as OperationGroup;
+    if (operations.operationConfigType === 'remoteservice') continue;
+    for (const config of operations.operationConfigs ?? []) {
+      if (config.apiSource) proxies.add(config.apiSource);
+    }
+  }
+  return {
+    name: product.name,
+    displayName:
+      product.displayName && product.displayName !== product.name
+        ? product.displayName
+        : undefined,
+    approvalType: oneOf(product.approvalType, ['auto', 'manual']),
+    environments: [...(product.environments ?? [])].sort(),
+    proxies: [...proxies].sort(),
+    quota: product.quota
+      ? `${product.quota} per ${product.quotaInterval ?? 1} ${product.quotaTimeUnit ?? ''}`.trim()
+      : undefined,
+    attributes: attributesOf(product.attributes),
+  };
+}
+
+function attributesOf(
+  attributes: Attribute[] = [],
+): { name: string; value: string }[] {
+  return attributes.flatMap(attribute =>
+    attribute.name
+      ? [{ name: attribute.name, value: attribute.value ?? '' }]
+      : [],
+  );
+}
+
+/** Returns a time in milliseconds since the epoch; nothing for -1 or 0. */
+function timestamp(value?: string): number | undefined {
+  const time = Number(value);
+  return time > 0 ? time : undefined;
+}
+
+/** Returns a value if it is one of the known ones. */
+function oneOf<T extends string>(
+  value: string | undefined,
+  known: readonly T[],
+): T | undefined {
+  return known.find(item => item === value);
 }
 
 /** Loads the organization with its environments and environment groups. */
@@ -358,9 +709,33 @@ function enabledAddons(
     .sort();
 }
 
+/** Lists each deployed revision once, the most recently deployed first. */
+export function deployedRevisions(
+  rows: readonly Row[],
+): { row: Row; revision: string }[] {
+  const seen = new Set<string>();
+  return statusTargets(rows).flatMap(({ row, environment }) => {
+    const revision = row.cells[environment].revision;
+    const key = `${row.kind}/${row.name}/${revision}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ row, revision }];
+  });
+}
+
 /** Starts a message with a capital letter, which Apigee's often lack. */
 function sentence(message: string): string {
   return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
+/**
+ * Returns the deployment of a row in an environment. Names that every object
+ * inherits, such as `constructor`, are no deployment.
+ */
+export function cellOf(row: Row, environment: string): Cell | undefined {
+  return Object.hasOwn(row.cells, environment)
+    ? row.cells[environment]
+    : undefined;
 }
 
 /** Copies a deployment status into its cell, reduced to readable messages. */
@@ -389,17 +764,21 @@ export function applyStatus(cell: Cell, status: DeploymentStatus): void {
 
 /**
  * Picks the deployments whose status to load: those of local bundles first,
- * then the most recently deployed, for the selected environment.
+ * then the most recently deployed, in one environment or in all of them.
  */
 export function statusTargets(
   rows: readonly Row[],
-  environment: string,
+  environment?: string,
 ): { row: Row; environment: string }[] {
   const deployedAt = (target: { row: Row; environment: string }) =>
     target.row.cells[target.environment].deployedAt ?? 0;
   return rows
-    .filter(row => row.cells[environment])
-    .map(row => ({ row, environment }))
+    .flatMap(row =>
+      (environment === undefined
+        ? Object.keys(row.cells)
+        : [environment].filter(name => row.cells[name])
+      ).map(name => ({ row, environment: name })),
+    )
     .sort(
       (a, b) =>
         Number(b.row.local) - Number(a.row.local) ||

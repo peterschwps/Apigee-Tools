@@ -5,8 +5,12 @@ import {
   ApigeeError,
   apigeeClient,
   applyStatus,
+  cellOf,
+  deployedRevisions,
+  loadFlowHooks,
   loadOverview,
   loadRows,
+  relationshipsOf,
   statusTargets,
 } from '../src/apigee';
 import { tokenSource } from '../src/gcloud';
@@ -329,6 +333,13 @@ test('status checks cover the selected environment, local and recent first', () 
     ),
     ['mine/prod', 'new/prod', 'old/prod'],
   );
+  // Without an environment, all of them, as the Relationships tab reads
+  assert.deepEqual(
+    statusTargets(rows).map(
+      ({ row, environment }) => `${row.name}/${environment}`,
+    ),
+    ['mine/prod', 'mine/dev', 'new/prod', 'old/prod'],
+  );
 });
 
 test('a status keeps the state, readable messages, and base paths', () => {
@@ -421,4 +432,293 @@ test('pay-as-you-go organizations list add-ons per environment', async t => {
       addons: ['Advanced API Security', 'Analytics'],
     },
   ]);
+});
+
+test('products are read by name, without the repeated first item', async t => {
+  const page = (from: number) =>
+    Array.from({ length: 1000 }, (_, index) => ({
+      name: `p${String(from + index).padStart(4, '0')}`,
+    }));
+  const requests = serve(t, path =>
+    path.includes('startKey=p0999')
+      ? reply({ apiProduct: [{ name: 'p0999' }, { name: 'p1000' }] })
+      : reply({ apiProduct: page(0) }),
+  );
+  const products = await client().products('acme');
+  assert.equal(products.length, 1001);
+  assert.equal(products.at(-1)?.name, 'p1000');
+  assert.deepEqual(
+    requests.map(request => request.path),
+    [
+      '/organizations/acme/apiproducts?expand=true&count=1000',
+      '/organizations/acme/apiproducts?expand=true&count=1000&startKey=p0999',
+    ],
+  );
+});
+
+test('apps are listed by page size and arrive without secrets', async t => {
+  const requests = serve(t, path =>
+    path.includes('pageToken=next')
+      ? reply({ app: [{ appId: 'b', name: 'second', status: 'revoked' }] })
+      : reply({
+          app: [
+            {
+              appId: 'a',
+              name: 'first',
+              developerEmail: 'dev@example.com',
+              credentials: [
+                {
+                  consumerKey: 'key-1234',
+                  consumerSecret: 'secret-5678',
+                  status: 'approved',
+                  expiresAt: '-1',
+                  apiProducts: [{ apiproduct: 'gold', status: 'pending' }],
+                },
+              ],
+            },
+          ],
+          nextPageToken: 'next',
+        }),
+  );
+  const apps = await client().apps('acme');
+  assert.deepEqual(
+    requests.map(request => request.path),
+    [
+      '/organizations/acme/apps?pageSize=1000',
+      '/organizations/acme/apps?pageSize=1000&pageToken=next',
+    ],
+  );
+  assert.deepEqual(
+    apps.map(app => [app.name, app.status]),
+    [
+      ['first', undefined],
+      ['second', 'revoked'],
+    ],
+  );
+  assert.equal(apps[0].credentials?.[0].consumerKey, 'key-1234');
+  assert.doesNotMatch(JSON.stringify(apps), /secret-5678|consumerSecret/);
+});
+
+test('developers come expanded in one request', async t => {
+  const requests = serve(t, () =>
+    reply({ developer: [{ email: 'dev@example.com', status: 'active' }] }),
+  );
+  const developers = await client().developers('acme');
+  assert.deepEqual(developers, [
+    { email: 'dev@example.com', status: 'active' },
+  ]);
+  assert.deepEqual(
+    requests.map(request => request.path),
+    ['/organizations/acme/developers?expand=true'],
+  );
+});
+
+test('flow hooks name their shared flow, and empty hooks are left out', async t => {
+  const requests = serve(t, path =>
+    path.endsWith('/eval/flowhooks/PreProxyFlowHook')
+      ? reply({ flowHookPoint: 'PreProxyFlowHook', sharedFlow: 'security' })
+      : reply({ continueOnError: true }),
+  );
+  const hooks = await loadFlowHooks(client(), 'acme', ['eval', 'test']);
+  assert.deepEqual(hooks, {
+    eval: { PreProxyFlowHook: 'security' },
+    test: {},
+  });
+  assert.equal(requests.length, 8);
+});
+
+test('the relationships carry key hints, and only the host has the full keys', () => {
+  const { relationships, keyOwners } = relationshipsOf('acme', {
+    apps: [
+      {
+        appId: 'app-1',
+        name: 'mobile',
+        developerId: 'dev-1',
+        developerEmail: 'dev@example.com',
+        status: 'revoked',
+        createdAt: '1700000000000',
+        attributes: [{ name: 'tier', value: 'gold' }],
+        credentials: [
+          {
+            consumerKey: 'full-key-abcd',
+            status: 'approved',
+            issuedAt: '1700000000000',
+            expiresAt: '-1',
+            apiProducts: [{ apiproduct: 'gold', status: 'pending' }],
+          },
+          {
+            consumerKey: 'other-key-wxyz',
+            status: 'revoked',
+            expiresAt: '1800000000000',
+          },
+        ],
+      },
+    ],
+    hooks: {},
+  });
+  assert.deepEqual(relationships.apps?.[0].keys, [
+    {
+      hint: 'abcd',
+      status: 'approved',
+      issuedAt: 1700000000000,
+      expiresAt: undefined,
+      products: [{ name: 'gold', status: 'pending' }],
+    },
+    {
+      hint: 'wxyz',
+      status: 'revoked',
+      issuedAt: undefined,
+      expiresAt: 1800000000000,
+      products: [],
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(relationships), /full-key|other-key/);
+  assert.deepEqual(keyOwners.get('other-key-wxyz'), { app: 'app-1', key: 1 });
+  assert.equal(relationships.apps?.[0].status, 'revoked');
+  assert.deepEqual(relationships.apps?.[0].attributes, [
+    { name: 'tier', value: 'gold' },
+  ]);
+});
+
+test('apps belong to developers, app groups, or owners only they name', () => {
+  const { relationships } = relationshipsOf('acme', {
+    developers: [
+      {
+        developerId: 'dev-1',
+        email: 'ann@example.com',
+        firstName: 'Ann',
+        lastName: 'Lee',
+        status: 'inactive',
+      },
+    ],
+    appGroups: [
+      { name: 'partners', displayName: 'Partners', status: 'active' },
+    ],
+    apps: [
+      { appId: 'a', name: 'portal', developerId: 'dev-1' },
+      { appId: 'b', name: 'b2b', appGroup: 'partners' },
+      {
+        appId: 'c',
+        name: 'legacy',
+        developerId: 'dev-9',
+        developerEmail: 'old@example.com',
+      },
+      { appId: 'c', name: 'legacy' },
+    ],
+    hooks: {},
+  });
+  assert.deepEqual(
+    relationships.owners.map(owner => [
+      owner.id,
+      owner.name,
+      owner.displayName,
+      owner.status,
+    ]),
+    [
+      ['developer/dev-1', 'ann@example.com', 'Ann Lee', 'inactive'],
+      ['developer/dev-9', 'old@example.com', undefined, undefined],
+      ['appgroup/partners', 'partners', 'Partners', 'active'],
+    ],
+  );
+  assert.deepEqual(
+    relationships.apps?.map(app => [app.name, app.owner]),
+    [
+      ['b2b', 'appgroup/partners'],
+      ['legacy', 'developer/dev-9'],
+      ['portal', 'developer/dev-1'],
+    ],
+  );
+});
+
+test('products list their proxies, also those their operations name', () => {
+  const { relationships } = relationshipsOf('acme', {
+    products: [
+      {
+        name: 'gold',
+        displayName: 'Gold',
+        approvalType: 'manual',
+        environments: ['test', 'eval'],
+        proxies: ['orders'],
+        quota: '100',
+        quotaInterval: '1',
+        quotaTimeUnit: 'minute',
+        operationGroup: {
+          operationConfigs: [{ apiSource: 'catalog' }, { apiSource: 'orders' }],
+        },
+        graphqlOperationGroup: { operationConfigs: [{ apiSource: 'graph' }] },
+      },
+      {
+        name: 'mesh',
+        displayName: 'mesh',
+        operationGroup: {
+          operationConfigType: 'remoteservice',
+          operationConfigs: [{ apiSource: 'envoy-service' }],
+        },
+      },
+    ],
+    hooks: { eval: { PreProxyFlowHook: 'security' } },
+  });
+  assert.deepEqual(relationships.products, [
+    {
+      name: 'gold',
+      displayName: 'Gold',
+      approvalType: 'manual',
+      environments: ['eval', 'test'],
+      proxies: ['catalog', 'graph', 'orders'],
+      quota: '100 per 1 minute',
+      attributes: [],
+    },
+    {
+      name: 'mesh',
+      displayName: undefined,
+      approvalType: undefined,
+      environments: [],
+      proxies: [],
+      quota: undefined,
+      attributes: [],
+    },
+  ]);
+  assert.equal(relationships.apps, undefined);
+  assert.deepEqual(relationships.hooks, {
+    eval: { PreProxyFlowHook: 'security' },
+  });
+});
+
+test('each deployed revision is listed once, the newest first', () => {
+  const rows: Row[] = [
+    {
+      kind: 'apis',
+      name: 'orders',
+      local: false,
+      cells: {
+        eval: { revision: '2', deployedAt: 300 },
+        test: { revision: '2', deployedAt: 100 },
+      },
+    },
+    {
+      kind: 'sharedflows',
+      name: 'cors',
+      local: false,
+      cells: { eval: { revision: '1', deployedAt: 200 } },
+    },
+  ];
+  assert.deepEqual(
+    deployedRevisions(rows).map(
+      ({ row, revision }) => `${row.name}/${revision}`,
+    ),
+    ['orders/2', 'cors/1'],
+  );
+});
+
+test('a row has deployments only in its own environments', () => {
+  const row: Row = {
+    kind: 'apis',
+    name: 'hello',
+    local: false,
+    cells: { dev: { revision: '1' } },
+  };
+  assert.equal(cellOf(row, 'dev')?.revision, '1');
+  for (const name of ['__proto__', 'constructor', 'toString', 'test']) {
+    assert.equal(cellOf(row, name), undefined, name);
+  }
 });

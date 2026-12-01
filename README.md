@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion and quick fixes in the editor. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
+Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion, quick fixes, and navigation between policies, flows, and shared flows in the editor. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
 
 **Alpha:** validation is based on reviewed Google documentation and is intentionally incomplete where the documentation is ambiguous. A clean result does not prove that Apigee will deploy or correctly execute a proxy.
 
@@ -18,8 +18,13 @@ Run **Apigee Tools: Open Dashboard** from the Command Palette, or click **Apigee
 
 - **Overview:** key figures and the failed deployments and warnings with their messages.
 - **Deployments:** the API proxies and the shared flows of the environment chosen at the top, each in a tab, with status, revision, and whether each deployment is the same as in your workspace. Filter by name, status, or workspace; where a deployment differs, its icon opens the differing files side by side. A name opens its details: the deployments in every environment with their base paths, and their errors and warnings in full.
+- **Relationships:** a graph of how developers, apps, API products, proxies, and shared flows depend on each other in the environment. Choose a node to see what it uses, who uses it, and what keeps it from working; search by attribute, or find the app of an API key.
 
-The dashboard needs the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login`, and a role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`). The access token stays in memory and is sent only to the Apigee API. The full deployment list loads when you open or refresh the dashboard. Detailed status and local comparisons load for the selected environment, with missing data fetched when you switch environments or open resource details. Loaded environment results are reused until Refresh; nothing is deployed or changed. See the [dashboard section](docs/index.md#dashboard) for details.
+The dashboard needs the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login`, and a role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`). The access token stays in memory and is sent only to the Apigee API, and API keys show only their last four characters. The deployments load when you open or refresh the dashboard, their status and the comparison with your workspace for the environment you choose, and Relationships once its tab is open. Nothing loads in the background, and nothing is deployed or changed. See the [dashboard section](docs/index.md#dashboard) for details.
+
+## Flow
+
+**Show Flow** in the title bar of a bundle's XML file draws how Apigee runs its flows: the request and the response in run order, with conditional flows, route rules, and fault rules in the order Apigee checks them. **Source** switches to what an environment runs: the deployed revision with the shared flows of its flow hooks, marked where it differs from your workspace. See the [flow section](docs/index.md#flow).
 
 ## Settings
 

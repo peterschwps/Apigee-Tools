@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics and context-aware completion in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 
@@ -150,6 +150,22 @@ Use the light bulb or **Ctrl+.** on a diagnostic:
 - **Remove policy reference** removes an AX112 manifest entry, including its line when it contains only that entry.
 - **Create policies/….xml** creates and opens an empty file for an AX112 manifest entry. Existing files are preserved. Configure the policy in the new file; this fix checks file existence only.
 
+## Navigation
+
+**Go to Definition** (F12 or Ctrl/Cmd+click) follows the names that connect bundle files:
+
+| From | To |
+| --- | --- |
+| `Step/Name` in a proxy endpoint, target endpoint, or shared flow | The policy of that name in the same bundle |
+| `RouteRule/TargetEndpoint` | The target endpoint of that name or file name in the same proxy |
+| `SharedFlowBundle` in a FlowCallout policy | The shared flow bundle of that name in the workspace |
+
+**Find All References** (Shift+F12) works the other way. On a policy's `name` attribute it lists the steps that run the policy, on a target endpoint's `name` the route rules that use it, and on a shared flow bundle's `name` the FlowCallout policies of all bundles in the workspace that call it. Go to Definition on such a `name` also shows these references.
+
+The **Outline** view and breadcrumbs show the flows of proxy endpoints, target endpoints, and shared flows: PreFlow, conditional flows with their condition, PostFlow, fault rules, the steps of each request and response by policy name, route rules, and connections.
+
+Navigation reads the other files from disk, or from the editor if they have unsaved changes. Names with templates, such as `{flow.variable}`, are not followed, and files matching `apigeeTools.exclude` or under `node_modules` or `target` are left out of the workspace search.
+
 ## Command line
 
 The same checks run outside VS Code with the `@peterschwps/apigee-tools` package. It requires Node.js 20.1 or later:
@@ -191,7 +207,7 @@ The dashboard selects the organization you chose last in this workspace, otherwi
 
 - **Overview** counts environments, API proxies, shared flows, deployments, and problems. It lists the failed deployments and warnings with their messages; a name opens the details.
 - **Deployments** lists the API proxies and the shared flows of the environment chosen at the top, each in a tab that counts the rows shown. Icons show the status of each deployment (Ready, Warnings, Failed, Deploying, Unknown, or Not deployed) and how it compares with the workspace (Same, Differs, Not compared, or Not in workspace). Hovering over an icon names it. Filter by name above the table, and by status or workspace with the filter icon in their column header. The Name header sorts ascending or descending, and a name opens the details of the proxy or shared flow.
-- **Details** show the deployments of a proxy or shared flow in every environment with status, revision, deployment time, base paths, and the comparison with the workspace, followed by their errors and warnings in full. The header names the proxy type, Standard or Extensible, which sets the price of a call under pay-as-you-go, and the path of its bundle in the workspace; its buttons open the Apigee console and the local bundle.
+- **Details** show the deployments of a proxy or shared flow in every environment with status, revision, deployment time, base paths, and the comparison with the workspace, followed by their errors and warnings in full. The header names the proxy type, Standard or Extensible, which sets the price of a call under pay-as-you-go, and the path of its bundle in the workspace; its buttons show it in Relationships and open the Apigee console and the local bundle.
 - **Warnings:** the deployment is ready, but Apigee reports a base path conflict: another environment in the same environment group serves the same base path, and Apigee routes the requests for it to only one environment. Give the proxies different base paths, or attach the environments to different groups.
 - **Unknown:** the status was not checked; a notice above the tabs says why. Opening the details checks it.
 
@@ -200,6 +216,27 @@ The dashboard selects the organization you chose last in this workspace, otherwi
 A bundle in the workspace matches a deployed proxy or shared flow by name: the `name` attribute of the top-level XML file under `apiproxy` or `sharedflowbundle`. Bundles under `node_modules` or `target` and files matching `apigeeTools.exclude` are not counted, and bundles that share a name are not compared; exclude the extra copies. The dashboard downloads each deployed revision of such a bundle once per session and compares it with the saved files. The **Workspace** column shows whether a deployment is the same as the local bundle, differs from it, was not compared, or has no bundle in the workspace. Where it differs, clicking the icon opens the differing files in VS Code's multi-file diff editor.
 
 XML files of the bundle structure count as different only when their elements, attributes, or values differ; indentation, line endings, attribute order, and comments are ignored. The top-level XML file and `manifests/` are not compared, since Apigee writes them anew on import.
+
+### Relationships
+
+**Relationships** shows how the parts of an organization depend on each other, in five columns: developers (app groups among them), apps, API products, API proxies, and shared flows. An app leads to the API products that its API keys are for. It answers questions that the Apigee console spreads over many pages:
+
+- Whom does a change to a proxy, shared flow, or API product affect?
+- Why does a call fail with 401 or 403: is the app revoked, the key expired or waiting for approval, the product not available in the environment, or the proxy not deployed?
+- Which app and developer does an API key belong to?
+- What can be cleaned up: apps without keys, API products without keys or proxies, proxies in no product, and keys that are revoked, expired, or expire within 30 days?
+
+The tab follows the environment chosen at the top. Proxies and shared flows show their deployment status there, and the shared flows a proxy calls are those of the revision deployed there. A plug icon marks the shared flows attached to a flow hook.
+
+Choose a node to see only its chain: everything it uses and everything that uses it. A panel shows its details, its neighbors, and what keeps the chain from working; for an app, also its API keys. To keep a chain in view while you look at its nodes, right-click a node and choose **Pin**: choosing other nodes then changes only the panel, until **Unpin** in the menu of the pinned node or **Show All**. **Show All** shows everything again, and so does Escape in the graph while no chain is pinned; without a choice, the panel lists the findings of all columns. Each column is one Tab stop: the up and down arrows move within it, the left and right arrows to a connected node. In the details of a proxy or shared flow, **Show in Relationships** opens its chain.
+
+Search by name, email, attribute as `name=value`, such as `tier=gold`, or the last characters of an API key, which finds its app. If nothing matches, Enter looks up the text as a full API key and chooses its app. The details of an app list its keys by their last four characters, each with its state and a button that copies the full key.
+
+A dashed line in the warning color leads from an app to an API product that its keys wait for approval of, a dotted line in the error color to one that no working key of the app may use. For a chosen chain or a search, plain dashed lines lead from its proxies to the shared flows of the environment's flow hooks.
+
+- Each column shows all nodes in the current view. Search or choose a node to narrow the graph.
+- Shared flow calls come from the FlowCallout policies of the deployed revisions. Names set through variables are not resolved, and a FlowCallout counts even when no step runs it.
+- Apigee lists at most 1,000 developers; app owners beyond them show without name or status.
 
 ### Settings
 
@@ -216,9 +253,60 @@ Organizations with data residency work when GCloud uses their regional endpoint 
 
 The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard only reads; it never deploys, undeploys, or changes anything.
 
-The dashboard loads the full deployment list when opened, refreshed, or switched to another organization. Detailed status and comparisons with local bundles are loaded for all deployments of the selected environment, without a fixed count limit. Switching environments loads the missing data; returning to a loaded environment reuses it until Refresh. Opening proxy or shared flow details also loads missing status values in its other environments. Concurrent requests share the same results, including an unknown runtime state. Refresh clears the environment results and cancels old requests; deployed revision fingerprints can be reused because revisions are immutable. No automatic background polling runs. A dashboard restored after restarting VS Code waits until you load it. A network failure or an exhausted quota stops the remaining checks, and a notice says so. Notes above the tabs close with their × button and stay hidden until you close the dashboard; a note whose text changes shows again.
+Data loads when you open the dashboard, also when VS Code restores it after a restart, when you refresh it, or when you switch the organization. The status of the deployments and their comparison with the workspace load for the environment chosen at the top; another environment loads its own when you choose it, and what has loaded stays until you refresh. The details of a proxy or shared flow check its status in the other environments. A network failure or an exhausted quota stops the remaining checks, and a notice says so. Notes above the tabs close with their × button and stay hidden until you close the dashboard; a note whose text changes shows again.
 
-In Restricted Mode, linting keeps working, and the dashboard asks for a trusted workspace.
+The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads at most 200 revisions per load, recent deployments first, and each revision once per session; a notice says when a refresh reads more. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
+
+In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
+
+## Flow
+
+**Show Flow** draws how Apigee runs the flows of an API proxy or shared flow, in a tab of its own. Open it with the button in the title bar of an XML file of a bundle, with **Apigee Tools: Show Flow** from the Command Palette, or with **Show Flow** in the details of a proxy or shared flow in the dashboard. The tab shows the bundle of the file it was opened from, and draws it again when you save one of its files. **Back** and **Forward** in its top-left corner return to the bundles shown before.
+
+### Reading the flow
+
+Each proxy endpoint gets a list of what runs, in the order Apigee runs it:
+
+- **Request:** the PreFlow, conditional Flows, and PostFlow of the proxy endpoint, the route rules, and the flows of the target endpoint.
+- **Backend:** where the target endpoint sends the request, such as a URL, the servers of a load balancer, or another proxy.
+- **Response:** the flows of the target endpoint, then those of the proxy endpoint, back to the client.
+- **Per Event**, **On Error**, and **After the Response** show the EventFlow for server-sent events, the fault handling of each endpoint, and the PostClientFlow, when the bundle has them.
+
+Conditional flows, route rules, and fault rules are listed in the order Apigee checks them, and the first match runs: fault rules from the bottom up in a proxy endpoint and from the top down in a target endpoint, followed by the DefaultFaultRule. Since only one of them runs, their cases branch apart from one line; a single case stands alone. A case without a condition matches everything, so the cases after it are marked as never running; when no route rule catches every other request, Route Rules gets an error sign, since such a request fails. A route rule shows its name and where it sends the request: **default → Target Endpoint** is the route rule named default, which sends the request to the target endpoint. An endpoint named default, as most are, goes by its kind alone. Route rules are buttons: choose one to draw the target it leads to, or none for a null route.
+
+The stations of each section, such as a flow hook, an endpoint, and the route rules, hang on a line; the steps of each part stand below one another in the order they run. A step with a condition shows it in a second block of its box, and a disabled policy or a station without steps is muted. Every part starts expanded; the arrow before it collapses it, and **Collapse All** next to Refresh folds every station, so that the list shows only the stations. A step opens its policy, and the title of an endpoint opens its file, in the editor group to the right of the flow, always the same one; the row you opened stays marked. Hovering over a row names its policy type, its condition, and what else matters, and Cmd+F (Ctrl+F) finds a policy by its name.
+
+### The map
+
+Above the list, a map shows the way through the proxy endpoint at a glance, and stays at the top while you scroll: the request from the client, a hollow dot, to the right, the response below it back to the client, a filled dot, and the backend on the right where the request turns. An arrow on each connection points the way. A route rule without a target endpoint turns at **No Target** instead. What else an endpoint runs shows as an icon in its station of the response: a lightning bolt for On Error, a pulse for Per Event, and a clock for After the Response. Hovering over the station names their fault rules and steps. A station with a dashed border runs no steps, and a sign on a station says that something in it differs from the workspace or needs attention. The map marks the station whose part of the list, or the part of one of its icons, is at the top; choose a station to show it in the list, opened. A shared flow has no map, since it has only its steps.
+
+### Keyboard
+
+The map is one Tab stop: the arrow keys choose a station, and Enter shows it in the list. The list works like VS Code's trees: the up and down arrows move from row to row, the right arrow opens a part or enters it, the left arrow closes it or goes to the part around it, and Enter does what a click does.
+
+### Workspace and environments
+
+**Source** switches between the local copy, **Workspace**, and each environment where the proxy or shared flow is deployed, such as **eval · Revision 2**. The environments come from the organization of the dashboard; until it has loaded, **Load Environments** loads it. An environment shows the flow of its deployed revision with:
+
+- the shared flows of the environment's flow hooks, where they run, with their revisions and the steps of those revisions;
+- the revision of each shared flow that a FlowCallout calls, or an error sign where it is not deployed, since the call then fails;
+- the status of the deployment and a mark on each policy, resource, or endpoint file that differs from the local copy. The button beside **Source** opens the differing files in VS Code's diff editor, or the sign says that they are the same.
+
+Steps that only the local copy has are not drawn in an environment; the mark on the endpoint and the diff show them.
+
+### What the flow view assumes
+
+Google's documentation leaves some behavior open, so the flow view assumes:
+
+- Pre-Target and Post-Target flow hooks run around the flows of the target endpoint. Where a route has no target endpoint, they get a question mark.
+- Flow hooks do not run in the error flow.
+- The EventFlow runs for each event; how it is ordered with the response flows is not shown.
+- The policies that a PostClientFlow allows are not checked.
+- Of several policies with one name, the one in the file named after it counts.
+
+### Data
+
+The flow of the local copy reads only files of the workspace: it needs no sign-in, works in Restricted Mode, and sends nothing over the network. An environment reads its deployed revision once per session, shared with the comparisons of the dashboard, its four flow hooks once until you refresh, and the deployed revision of each shared flow attached to them once per session.
 
 ## Scope and limitations
 

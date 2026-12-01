@@ -7,6 +7,17 @@ import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
 import { classifyDocument, type LintIssue } from './linter';
 import {
+  findDefinitions,
+  findReferences,
+  outline,
+  symbolAt,
+  type NamedSymbol,
+  type OutlineKind,
+  type OutlineSymbol,
+  type Place,
+  type Workspace,
+} from './navigation';
+import {
   loadSpecifications,
   type DocumentKind,
   type DocumentSpec,
@@ -43,6 +54,27 @@ const completionKinds: Record<Suggestion['kind'], vscode.CompletionItemKind> = {
   element: vscode.CompletionItemKind.Class,
   attribute: vscode.CompletionItemKind.Property,
   value: vscode.CompletionItemKind.Value,
+};
+
+const outlineKinds: Record<OutlineKind, vscode.SymbolKind> = {
+  endpoint: vscode.SymbolKind.Module,
+  flow: vscode.SymbolKind.Method,
+  phase: vscode.SymbolKind.Namespace,
+  step: vscode.SymbolKind.Event,
+  property: vscode.SymbolKind.Property,
+};
+
+/** Reads files for navigation, preferring open documents' unsaved text. */
+const navigationWorkspace: Workspace = {
+  async read(file) {
+    const open = vscode.workspace.textDocuments.find(
+      document => document.uri.fsPath === file,
+    );
+    return open ? open.getText() : readXml(file);
+  },
+  sharedFlowDescriptors: () => bundleFiles('**/sharedflowbundle/*.xml'),
+  policyFiles: () =>
+    bundleFiles('**/{apiproxy,sharedflowbundle}/policies/*.xml'),
 };
 
 /** Activates diagnostics, quick fixes, and completion for Apigee bundle XML. */
@@ -164,6 +196,19 @@ export function activate(context: vscode.ExtensionContext): void {
       codeActionProvider(published),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
     ),
+    vscode.languages.registerDefinitionProvider(
+      xmlFiles,
+      definitionProvider(specs),
+    ),
+    vscode.languages.registerReferenceProvider(
+      xmlFiles,
+      referenceProvider(specs),
+    ),
+    vscode.languages.registerDocumentSymbolProvider(
+      xmlFiles,
+      outlineProvider(specs),
+      { label: 'Apigee Tools' },
+    ),
     {
       dispose: () => {
         for (const timer of timers.values()) clearTimeout(timer);
@@ -230,6 +275,125 @@ function codeActionProvider(
         );
     },
   };
+}
+
+/**
+ * Leads from a step to its policy, from a route rule to its target endpoint,
+ * and from a flow callout to its shared flow bundle.
+ */
+function definitionProvider(
+  specs: readonly DocumentSpec[],
+): vscode.DefinitionProvider {
+  return {
+    async provideDefinition(document, position) {
+      const symbol = navigationSymbol(document, position, specs);
+      if (!symbol) return undefined;
+      const places = await findDefinitions(
+        symbol,
+        document.uri.fsPath,
+        navigationWorkspace,
+      );
+      const origin = toRange(document, symbol.start, symbol.end);
+      return places.map(place => {
+        const location = toLocation(place);
+        return {
+          originSelectionRange: origin,
+          targetUri: location.uri,
+          targetRange: location.range,
+        };
+      });
+    },
+  };
+}
+
+/**
+ * Finds the steps that run a policy, the route rules of a target endpoint,
+ * and the flow callouts of a shared flow.
+ */
+function referenceProvider(
+  specs: readonly DocumentSpec[],
+): vscode.ReferenceProvider {
+  return {
+    async provideReferences(document, position, referenceContext) {
+      const symbol = navigationSymbol(document, position, specs);
+      if (!symbol) return undefined;
+      const places = await findReferences(
+        symbol,
+        document.uri.fsPath,
+        navigationWorkspace,
+        referenceContext.includeDeclaration,
+      );
+      return places.map(toLocation);
+    },
+  };
+}
+
+/** Outlines the flows, steps, and route rules of endpoints and shared flows. */
+function outlineProvider(
+  specs: readonly DocumentSpec[],
+): vscode.DocumentSymbolProvider {
+  return {
+    provideDocumentSymbols(document) {
+      if (!applicable(document, specs)) return [];
+      return outline(document.getText()).map(symbol =>
+        toDocumentSymbol(document, symbol),
+      );
+    },
+  };
+}
+
+function navigationSymbol(
+  document: vscode.TextDocument,
+  position: vscode.Position,
+  specs: readonly DocumentSpec[],
+): NamedSymbol | undefined {
+  if (!applicable(document, specs)) return undefined;
+  return symbolAt(
+    document.getText(),
+    document.offsetAt(position),
+    classifyDocument(document.uri.fsPath),
+  );
+}
+
+/** Lists bundle files of the workspace, without excluded files and builds. */
+async function bundleFiles(pattern: string): Promise<string[]> {
+  const files = await vscode.workspace.findFiles(
+    pattern,
+    '**/{node_modules,target}/**',
+  );
+  return files
+    .filter(uri => !matchesExclude(uri))
+    .map(uri => uri.fsPath)
+    .sort();
+}
+
+function toLocation(place: Place): vscode.Location {
+  return new vscode.Location(
+    vscode.Uri.file(place.file),
+    new vscode.Range(
+      place.start.line,
+      place.start.character,
+      place.end.line,
+      place.end.character,
+    ),
+  );
+}
+
+function toDocumentSymbol(
+  document: vscode.TextDocument,
+  symbol: OutlineSymbol,
+): vscode.DocumentSymbol {
+  const result = new vscode.DocumentSymbol(
+    symbol.name,
+    symbol.detail ?? '',
+    outlineKinds[symbol.kind],
+    toRange(document, symbol.start, symbol.end),
+    toRange(document, symbol.selectionStart, symbol.selectionEnd),
+  );
+  result.children = symbol.children.map(child =>
+    toDocumentSymbol(document, child),
+  );
+  return result;
 }
 
 function settings(
