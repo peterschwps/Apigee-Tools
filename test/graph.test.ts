@@ -211,10 +211,10 @@ test('keys show what keeps them from working, and so do their apps', () => {
       nodes.get(id)!.keys!.map(key => [key.name, key.sign, key.label]),
     ),
     [
-      ['…k3fz', 'good', 'Approved'],
-      ['…a91b', 'warning', 'Waiting for approval of partner-gold'],
-      ['…77qd', 'warning', 'Expires on 2026-11-25'],
-      ['…old1', 'error', 'Expired on 2026-11-19'],
+      ['*****k3fz', 'good', 'Approved'],
+      ['*****a91b', 'warning', 'Waiting for approval of partner-gold'],
+      ['*****77qd', 'warning', 'Expires on 2026-11-25'],
+      ['*****old1', 'error', 'Expired on 2026-11-19'],
     ],
   );
   assert.deepEqual(
@@ -224,7 +224,7 @@ test('keys show what keeps them from working, and so do their apps', () => {
     ]),
     [
       ['good', 'Approved'],
-      ['warning', 'Key …a91b: Waiting for approval of partner-gold'],
+      ['warning', 'Key *****a91b: Waiting for approval of partner-gold'],
       ['error', 'Revoked'],
     ],
   );
@@ -356,26 +356,29 @@ test('an app reaches an API product through its best key', () => {
   // the worst finding comes first
   assert.deepEqual(state('apps:rotated'), [
     'warning',
-    'Key …new1: Waiting for approval of q',
+    'Key *****new1: Waiting for approval of q',
     [
-      'warning: Key …new1: Waiting for approval of q',
-      'info: Key …old1: Revoked',
+      'warning: Key *****new1: Waiting for approval of q',
+      'info: Key *****old1: Revoked',
     ],
   ]);
   assert.deepEqual(state('apps:stuck'), [
     'error',
-    'Key …gone: Expired on 2026-11-19',
-    ['error: Key …gone: Expired on 2026-11-19'],
+    'Key *****gone: Expired on 2026-11-19',
+    ['error: Key *****gone: Expired on 2026-11-19'],
   ]);
   assert.deepEqual(state('apps:renewed'), [
     'good',
     'Approved',
-    ['info: Key …old2: Revoked', 'info: Key …old2: Expires on 2026-11-30'],
+    [
+      'info: Key *****old2: Revoked',
+      'info: Key *****old2: Expires on 2026-11-30',
+    ],
   ]);
   assert.deepEqual(state('apps:lost'), [
     'error',
-    'Key …exp3: Expired on 2026-11-19',
-    ['error: Key …exp3: Expired on 2026-11-19'],
+    'Key *****exp3: Expired on 2026-11-19',
+    ['error: Key *****exp3: Expired on 2026-11-19'],
   ]);
   assert.deepEqual(state('apps:nameless'), [
     'error',
@@ -393,19 +396,19 @@ test('findings mark what nothing uses, what is missing, and what is off', () => 
   const findings = (id: string) =>
     nodes.get(id)?.findings.map(finding => `${finding.tone}: ${finding.text}`);
   assert.deepEqual(findings('products:unused'), [
-    'info: No API key is for it',
-    'info: Lists no API proxies',
+    'info: No API keys are associated with this product',
+    'info: This product lists no API proxies',
   ]);
   assert.deepEqual(findings('products:partner-gold'), [
     'info: Not available in eval',
   ]);
-  assert.deepEqual(findings('apis:admin'), ['info: No linked API product']);
+  assert.deepEqual(findings('apis:admin'), ['info: No API products linked']);
   assert.deepEqual(findings('apis:partner-gateway'), ['warning: Not found']);
   assert.deepEqual(findings('owners:developer/d3'), ['error: Inactive']);
   assert.deepEqual(findings('apps:a3'), [
     'error: App revoked',
-    'warning: Key …77qd: Expires on 2026-11-25',
-    'info: Key …old1: Expired on 2026-11-19',
+    'warning: Key *****77qd: Expires on 2026-11-25',
+    'info: Key *****old1: Expired on 2026-11-19',
   ]);
 });
 
@@ -425,7 +428,7 @@ test('the layout untangles crossing edges and is deterministic', () => {
     notes: [],
   };
   const graph = buildGraph(crossing, [], 'eval', now);
-  const first = layout(graph, undefined, { limit: 100, hooks: false });
+  const first = layout(graph, undefined, { hooks: false });
   assert.deepEqual(first.columns[0].ids, [
     'owners:developer/a',
     'owners:developer/b',
@@ -435,30 +438,23 @@ test('the layout untangles crossing edges and is deterministic', () => {
     [0, 0],
     [1, 1],
   ]);
-  assert.deepEqual(
-    layout(graph, undefined, { limit: 100, hooks: false }),
-    first,
-  );
+  assert.deepEqual(layout(graph, undefined, { hooks: false }), first);
 });
 
-test('the layout caps each column, keeping chosen and troubled nodes', () => {
+test('the layout shows all nodes in a column and respects the selection', () => {
   const graph = buildGraph(data, rows, 'eval', now);
-  const capped = layout(graph, undefined, {
-    limit: 1,
-    hooks: false,
-    first: new Set(['apps:a1']),
-  });
-  assert.deepEqual(capped.columns[1], { ids: ['apps:a1'], hidden: 2 });
-  // Without a choice, the revoked app comes first
-  assert.deepEqual(
-    layout(graph, undefined, { limit: 1, hooks: false }).columns[1].ids,
-    ['apps:a3'],
+  const app = graph.nodes.get('apps:a1')!;
+  for (let index = 0; index < 101; index++) {
+    const id = `apps:example-${index}`;
+    graph.nodes.set(id, { ...app, id, name: `Example ${index}` });
+  }
+  assert.equal(
+    layout(graph, undefined, { hooks: false }).columns[1].ids.length,
+    104,
   );
   const shown = lineage(graph, ['products:unused']);
   assert.deepEqual(
-    layout(graph, shown, { limit: 100, hooks: false }).columns.map(
-      column => column.ids,
-    ),
+    layout(graph, shown, { hooks: false }).columns.map(column => column.ids),
     [[], [], ['products:unused'], [], []],
   );
 });
@@ -466,7 +462,7 @@ test('the layout caps each column, keeping chosen and troubled nodes', () => {
 test('hook edges are drawn only when asked for', () => {
   const graph = buildGraph(data, rows, 'eval', now);
   const kinds = (hooks: boolean) =>
-    layout(graph, undefined, { limit: 100, hooks }).gutters[3].map(
+    layout(graph, undefined, { hooks }).gutters[3].map(
       edge => edge.kind ?? 'call',
     );
   assert.ok(!kinds(false).includes('hook'));

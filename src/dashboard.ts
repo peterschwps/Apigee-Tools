@@ -9,6 +9,7 @@ import {
   ApigeeError,
   apigeeClient,
   applyStatus,
+  cellOf,
   deployedRevisions,
   loadFlowHooks,
   loadOverview,
@@ -17,6 +18,7 @@ import {
   statusTargets,
   type ApigeeClient,
 } from './apigee';
+import { registerFlowPanel, type Deployment } from './flowPanel';
 import {
   gcloudCommand,
   gcloudConfig,
@@ -129,6 +131,38 @@ export function registerDashboard(
   // Full API keys for the key search and for copying; the webview gets none
   let keyOwners = new Map<string, KeyRef>();
 
+  // Documents of revisions that come back into memory
+  const revisionChanged = new vscode.EventEmitter<vscode.Uri>();
+
+  const flow = registerFlowPanel(context, {
+    scanWorkspace: host.scanWorkspace,
+    pageHtml: webview => pageHtml(webview, webviewRoot, 'apigee-flow'),
+    snapshot: () => snapshot,
+    client: async () => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base);
+    },
+    revisionFiles,
+    revisionDocument: (organization, row, revision, files, file) => {
+      const key = revisionKey(organization, row.kind, row.name, revision);
+      const uri = revisionUri(key, file);
+      // Kept again, since the documents read from the kept revisions; one
+      // that showed the placeholder before shows the file now
+      if (!revisions.has(key)) {
+        keep(key, Promise.resolve(files));
+        revisionChanged.fire(uri);
+      }
+      return uri;
+    },
+    compare,
+    refresh: async () => {
+      snapshot = { ...snapshot, requested: true };
+      session = undefined;
+      await load();
+    },
+    signIn,
+  });
+
   const statusItem = vscode.window.createStatusBarItem(
     viewType,
     vscode.StatusBarAlignment.Left,
@@ -147,13 +181,19 @@ export function registerDashboard(
     statusItem,
     vscode.commands.registerCommand('apigeeTools.openDashboard', open),
     vscode.window.registerWebviewPanelSerializer(viewType, {
-      // A restored panel waits for the user, so starting up stays offline
+      // A restored panel loads once its script is ready, as an opened one
       deserializeWebviewPanel: async restored => {
-        if (panel) restored.dispose();
-        else attach(restored);
+        if (panel) {
+          restored.dispose();
+          return;
+        }
+        attach(restored);
+        snapshot = { ...snapshot, requested: true };
       },
     }),
+    revisionChanged,
     vscode.workspace.registerTextDocumentContentProvider(revisionScheme, {
+      onDidChange: revisionChanged.event,
       provideTextDocumentContent: revisionContent,
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
@@ -211,6 +251,7 @@ export function registerDashboard(
     const watcher = watch(webviewRoot.fsPath, () => {
       clearTimeout(reload);
       reload = setTimeout(() => {
+        flow.reload();
         if (!panel) return;
         ready = false;
         panel.webview.html = pageHtml(panel.webview, webviewRoot);
@@ -322,6 +363,21 @@ export function registerDashboard(
       case 'details':
         await checkDetails(message.kind, message.name);
         break;
+      case 'showFlow': {
+        const row = snapshot.rows?.find(
+          item => item.kind === message.kind && item.name === message.name,
+        );
+        if (row) {
+          await flow.show({
+            kind: row.kind,
+            name: row.name,
+            ...(typeof message.environment === 'string' && {
+              environment: message.environment,
+            }),
+          });
+        }
+        break;
+      }
       case 'relationships':
         relationshipsWanted = true;
         // Before the rows arrive, the running load reads them as well
@@ -344,11 +400,29 @@ export function registerDashboard(
         break;
       }
       case 'copyKey': {
+        const organization = snapshot.organization;
+        if (
+          !snapshot.trusted ||
+          !organization ||
+          relationships?.organization !== organization
+        ) {
+          break;
+        }
         const key = [...keyOwners].find(
           ([, owner]) => owner.app === message.app && owner.key === message.key,
         )?.[0];
         if (key) {
-          await vscode.env.clipboard.writeText(key);
+          try {
+            await vscode.env.clipboard.writeText(key);
+          } catch {
+            void vscode.window.showErrorMessage('Could not copy the API key.');
+            break;
+          }
+          send({
+            type: 'keyCopied',
+            organization,
+            key: { app: message.app, key: message.key },
+          });
           vscode.window.setStatusBarMessage('$(check) API key copied', 3000);
         }
         break;
@@ -784,7 +858,7 @@ export function registerDashboard(
       if (developers?.length === 1000) {
         notes.push({
           tone: 'info',
-          text: 'Apigee returns at most 1,000 developers with details; the owners of other apps show without name and status.',
+          text: 'Developer details are available for up to 1,000 developers. Some app owners may appear without a name or status.',
         });
       }
       const built = relationshipsOf(organization, {
@@ -995,15 +1069,18 @@ export function registerDashboard(
         .then(unzip);
       files.catch(() => revisions.delete(key));
     }
+    keep(key, files);
+    return files;
+  }
 
-    // Keep the most recently used revisions last, and only a few of them
+  /** Keeps the most recently used revisions last, and only a few of them. */
+  function keep(key: string, files: Promise<BundleFiles>): void {
     revisions.delete(key);
     revisions.set(key, files);
     for (const oldest of revisions.keys()) {
       if (revisions.size <= keptRevisions) break;
       revisions.delete(oldest);
     }
-    return files;
   }
 
   function revisionPrints(
@@ -1024,18 +1101,24 @@ export function registerDashboard(
     return result;
   }
 
-  /** Opens the files that differ between a deployment and the local bundle. */
+  /**
+   * Opens the files that differ between a deployment and a local copy: the
+   * given directory, or else the only local bundle with the name.
+   */
   async function compare(
     kind: Kind,
     name: string,
     environment: string,
+    directory?: string,
+    from?: Deployment,
   ): Promise<void> {
-    const row = snapshot.rows?.find(
-      item => item.kind === kind && item.name === name,
-    );
-    const cell = row?.cells[environment];
-    const bundle = row && localBundle(row);
-    const organization = snapshot.organization;
+    // The flow view names its deployment, which may be of an earlier load
+    const row =
+      from?.row ??
+      snapshot.rows?.find(item => item.kind === kind && item.name === name);
+    const cell = from?.cell ?? (row && cellOf(row, environment));
+    const bundle = directory ?? (row && localBundle(row)?.directory);
+    const organization = from?.organization ?? snapshot.organization;
     if (!row || !cell || !bundle || !organization) return;
     try {
       const current = (session ??= await startSession());
@@ -1048,7 +1131,7 @@ export function registerDashboard(
         if ((error as Error)?.name !== 'AbortError') throw error;
         return download();
       });
-      const local = await readBundle(bundle.directory, kind);
+      const local = await readBundle(bundle, kind);
       const { changed, added, removed } = compareBundles(
         fingerprints(remote),
         fingerprints(local),
@@ -1060,16 +1143,10 @@ export function registerDashboard(
         return;
       }
       const remoteUri = (file: string) =>
-        vscode.Uri.from({
-          scheme: revisionScheme,
-          path: `/${revisionKey(organization, kind, name, cell.revision)}/${file}`,
-        });
+        revisionUri(revisionKey(organization, kind, name, cell.revision), file);
       const localUri = (file: string) =>
         vscode.Uri.file(
-          path.join(
-            bundle.directory,
-            file.slice(bundleDirectory(kind).length + 1),
-          ),
+          path.join(bundle, file.slice(bundleDirectory(kind).length + 1)),
         );
       await vscode.commands.executeCommand(
         'vscode.changes',
@@ -1099,9 +1176,13 @@ export function registerDashboard(
     const files = await revisions
       .get(revisionKey(organization, kind as Kind, name, revision))
       ?.catch(() => undefined);
+    // VS Code drops a byte order mark from files, so offsets match without it
     return (
-      files?.get(file.join('/'))?.toString('utf8') ??
-      'This revision is no longer in memory. Open the comparison again from the Apigee Tools dashboard.'
+      files
+        ?.get(file.join('/'))
+        ?.toString('utf8')
+        .replace(/^\uFEFF/, '') ??
+      'This revision is no longer in memory. Open it again from the Apigee Tools dashboard or the flow view.'
     );
   }
 
@@ -1160,6 +1241,7 @@ export function registerDashboard(
     clearTimeout(postTimer);
     postTimer = undefined;
     send({ type: 'snapshot', snapshot });
+    flow.update();
   }
 
   /** Sends the relationships, which go apart from the snapshot. */
@@ -1177,8 +1259,12 @@ export function registerDashboard(
   }
 }
 
-/** Returns the page with a strict content security policy. */
-function pageHtml(webview: vscode.Webview, root: vscode.Uri): string {
+/** Returns the page of an element with a strict content security policy. */
+function pageHtml(
+  webview: vscode.Webview,
+  root: vscode.Uri,
+  element: 'apigee-dashboard' | 'apigee-flow' = 'apigee-dashboard',
+): string {
   const nonce = randomBytes(16).toString('base64');
   const asset = (file: string) =>
     webview.asWebviewUri(vscode.Uri.joinPath(root, file)).toString();
@@ -1199,7 +1285,7 @@ function pageHtml(webview: vscode.Webview, root: vscode.Uri): string {
     <title>Apigee Tools</title>
   </head>
   <body>
-    <apigee-dashboard></apigee-dashboard>
+    <${element}></${element}>
     <script nonce="${nonce}" src="${asset('main.js')}"></script>
   </body>
 </html>`;
@@ -1212,6 +1298,11 @@ function revisionKey(
   revision: string,
 ): string {
   return `${organization}/${kind}/${name}/${revision}`;
+}
+
+/** The read-only document of a file of a kept revision. */
+function revisionUri(key: string, file: string): vscode.Uri {
+  return vscode.Uri.from({ scheme: revisionScheme, path: `/${key}/${file}` });
 }
 
 function relative(bundle: WorkspaceBundle): string {

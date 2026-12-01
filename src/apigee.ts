@@ -111,7 +111,7 @@ type ConsumerApp = {
   credentials?: Credential[];
 };
 
-const flowHookPoints: readonly FlowHookPoint[] = [
+export const flowHookPoints: readonly FlowHookPoint[] = [
   'PreProxyFlowHook',
   'PreTargetFlowHook',
   'PostTargetFlowHook',
@@ -394,7 +394,7 @@ export function apigeeClient(
 
     /** Returns the shared flow attached to a flow hook, if any. */
     flowHook: (name: string, environment: string, point: FlowHookPoint) =>
-      json<{ sharedFlow?: string }>(
+      json<{ sharedFlow?: string; continueOnError?: boolean }>(
         `${organization(name)}/environments/${encode(environment)}/flowhooks/${encode(point)}`,
       ),
   };
@@ -726,6 +726,16 @@ export function deployedRevisions(
 /** Starts a message with a capital letter, which Apigee's often lack. */
 function sentence(message: string): string {
   return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
+/**
+ * Returns the deployment of a row in an environment. Names that every object
+ * inherits, such as `constructor`, are no deployment.
+ */
+export function cellOf(row: Row, environment: string): Cell | undefined {
+  return Object.hasOwn(row.cells, environment)
+    ? row.cells[environment]
+    : undefined;
 }
 
 /** Copies a deployment status into its cell, reduced to readable messages. */

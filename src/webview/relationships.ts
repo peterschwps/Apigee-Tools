@@ -3,7 +3,15 @@
 // the chosen node beside them.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing, svg, type TemplateResult } from 'lit';
-import type { App, FlowHookPoint, Relationships, Row } from '../protocol';
+import { ref } from 'lit/directives/ref.js';
+import type {
+  App,
+  Attribute,
+  FlowHookPoint,
+  KeyRef,
+  Relationships,
+  Row,
+} from '../protocol';
 import {
   checking,
   signs,
@@ -29,7 +37,7 @@ import {
   type Layout,
 } from './graph';
 
-/** The state of the tab; only `node` and `pinned` are kept with the view. */
+/** The selection, filters, and attribute column width of the tab. */
 export type RelationshipState = {
   environment: string;
   /** The chosen node, or empty. */
@@ -40,8 +48,11 @@ export type RelationshipState = {
   query: string;
   /** Whether the host found no app with the key searched for. */
   missingKey: boolean;
+  /** The key whose copy button briefly confirms the clipboard write. */
+  copiedKey?: KeyRef;
   /** The node of each column that keyboard focus enters it at. */
   roving: Partial<Record<Column, string>>;
+  attributeNameWidth?: number;
 };
 
 export type RelationshipActions = {
@@ -53,6 +64,7 @@ export type RelationshipActions = {
   setQuery(query: string): void;
   findKey(key: string): void;
   copyKey(app: string, key: number): void;
+  resizeAttributes(width: number): void;
   rove(column: Column, node: string): void;
   openDetails(row: Row): void;
 };
@@ -75,16 +87,14 @@ const titles: Readonly<Record<Column, string>> = {
   sharedflows: 'Shared Flows',
 };
 
-const hookNames: Readonly<Record<FlowHookPoint, string>> = {
+export const hookNames: Readonly<Record<FlowHookPoint, string>> = {
   PreProxyFlowHook: 'Pre-Proxy',
   PreTargetFlowHook: 'Pre-Target',
   PostTargetFlowHook: 'Post-Target',
   PostProxyFlowHook: 'Post-Proxy',
 };
 
-// Nodes per column; search or a choice narrows larger organizations
-const limit = 100;
-// Entries per group in the side panel
+// Entries per group in the side panel's search results and overview
 const listLimit = 50;
 
 let cache: { key: readonly unknown[]; value: Prepared } | undefined;
@@ -160,8 +170,8 @@ export function relationshipsTab(
           ? html`<p class="muted" role="status">
               ${
                 state.missingKey
-                  ? 'No app has this API key.'
-                  : 'No matches. Press Enter to look it up as an API key.'
+                  ? 'No app found for this API key.'
+                  : 'No matches. Press Enter to search for an exact API key.'
               }
             </p>`
           : nothing
@@ -230,12 +240,7 @@ function prepare(
     graph,
     matches,
     shown,
-    layout: layout(graph, shown, {
-      limit,
-      hooks: roots.length > 0,
-      // The node chosen in a pinned chain stays in view too
-      first: new Set([...roots, ...chosen]),
-    }),
+    layout: layout(graph, shown, { hooks: roots.length > 0 }),
   };
   cache = { key, value };
   return value;
@@ -261,7 +266,7 @@ function graphView(
         moveInGraph(event, graph, shape, actions)}
     >
       ${columns.map((column, index) => {
-        const { ids, hidden } = shape.columns[index];
+        const { ids } = shape.columns[index];
         // Keyboard focus enters a column at its last focused node
         const entry = ids.includes(state.roving[column] ?? '')
           ? state.roving[column]
@@ -270,9 +275,7 @@ function graphView(
           <section class="graph-column" aria-label=${titles[column]}>
             <h3 class="column-title">
               <span>${titles[column]}</span>
-              <vscode-badge variant="counter"
-                >${ids.length + hidden}</vscode-badge
-              >
+              <vscode-badge variant="counter">${ids.length}</vscode-badge>
             </h3>
             <ul>
               ${ids.map(id => {
@@ -284,16 +287,6 @@ function graphView(
                   match: matches.has(id),
                 });
               })}
-              ${
-                hidden
-                  ? html`<li
-                      class="more"
-                      data-tooltip="Search or choose a node to see the others"
-                    >
-                      +${hidden.toLocaleString('en')} more
-                    </li>`
-                  : nothing
-              }
             </ul>
           </section>
           ${
@@ -512,6 +505,9 @@ function details(
   `;
   const kind =
     node.owner?.kind === 'appGroup' ? 'App Group' : singular[node.column];
+  const details = facts(node, state);
+  const attributes =
+    node.app?.attributes ?? node.owner?.attributes ?? node.product?.attributes;
 
   // Neighbors by column; a shared flow lists its flow hooks instead of every proxy
   const neighbors = new Map<Column, { node: GraphNode; note?: string }[]>();
@@ -547,27 +543,31 @@ function details(
         .map(finding => ({ node: other, finding })),
     )
     .sort((a, b) => rank(a.finding) - rank(b.finding));
-  const counts = columns
-    .filter(column => column !== node.column)
-    .map(
-      column =>
-        [
-          column,
-          lineal.filter(id => graph.nodes.get(id)?.column === column).length,
-        ] as const,
-    )
-    .filter(([, count]) => count);
 
   return html`
     <div class="side-head">
-      ${statusIcon(current.sign)}
+      ${statusWithTooltip(current.sign, current.label)}
       <h3 tabindex="-1">${node.name}</h3>
     </div>
-    <p class="muted">${kind} · ${current.label}</p>
-    <dl class="facts">${facts(node, state)}</dl>
+    <p class="muted">${kind}</p>
+    ${
+      details.length
+        ? html`<h4 class="group-title">${kind} Details</h4>
+            <dl class="facts">${details}</dl>`
+        : nothing
+    }
+    ${
+      attributes?.length
+        ? attributesTable(
+            attributes,
+            state.attributeNameWidth ?? 40,
+            actions.resizeAttributes,
+          )
+        : nothing
+    }
     ${
       node.app && node.keys?.length
-        ? keysView(node.app, node.keys, actions)
+        ? keysView(node.app, node.keys, actions, state.copiedKey)
         : nothing
     }
     ${
@@ -586,58 +586,124 @@ function details(
       return html`
         <h4 class="group-title">${titles[column]}</h4>
         <ul class="relation-list">
-          ${list
-            .slice(0, listLimit)
-            .map(
-              ({ node: other, note }) =>
-                html`<li>
-                  ${statusIcon(live(other).sign)} ${link(other)}
-                  ${note ? html`<span class="muted">${note}</span>` : nothing}
-                </li>`,
-            )}
-          ${
-            list.length > listLimit
-              ? html`<li class="muted">+${list.length - listLimit} more</li>`
-              : nothing
-          }
+          ${list.map(({ node: other, note }) => {
+            const status = live(other);
+            return html`<li>
+              ${statusWithTooltip(status.sign, status.label)} ${link(other)}
+              ${note ? html`<span class="muted">${note}</span>` : nothing}
+            </li>`;
+          })}
         </ul>
       `;
     })}
     ${
       chain.length
         ? html`
-            <h4 class="group-title">Along This Chain</h4>
+            <h4 class="group-title">Findings in This Chain</h4>
             <ul class="relation-list">
-              ${chain
-                .slice(0, listLimit)
-                .map(
-                  ({ node: other, finding }) =>
-                    html`<li>
-                      ${statusIcon(toneSign(finding.tone))}
-                      ${
-                        other === node
-                          ? html`<span class="fill">${finding.text}</span>`
-                          : html`${link(other)}<span class="muted"
-                                >${finding.text}</span
-                              >`
-                      }
-                    </li>`,
-                )}
+              ${chain.map(
+                ({ node: other, finding }) =>
+                  html`<li>
+                    ${statusIcon(toneSign(finding.tone))}
+                    ${
+                      other === node
+                        ? html`<span class="fill">${finding.text}</span>`
+                        : html`${link(other)}<span class="muted"
+                              >${finding.text}</span
+                            >`
+                    }
+                  </li>`,
+              )}
             </ul>
           `
         : nothing
     }
-    ${
-      counts.length
-        ? html`<p class="muted hint">
-            In this chain:
-            ${counts
-              .map(([column, count]) => `${titles[column]} ${count}`)
-              .join(' · ')}
-          </p>`
-        : nothing
-    }
   `;
+}
+
+function statusWithTooltip(sign: Sign, label: string): TemplateResult {
+  return html`<span
+    class="sign"
+    role="img"
+    aria-label=${label}
+    data-tooltip=${label}
+    >${statusIcon(sign)}</span
+  >`;
+}
+
+function attributesTable(
+  attributes: readonly Attribute[],
+  nameWidth: number,
+  resize: (width: number) => void,
+): TemplateResult {
+  const min = 20;
+  const max = 80;
+  const setWidth = (width: number) => {
+    const next = Math.min(max, Math.max(min, Math.round(width)));
+    if (next !== nameWidth) resize(next);
+  };
+  return html`<h4 class="group-title" id="custom-attributes-title">
+      Custom Attributes
+    </h4>
+    <table class="custom-attributes" aria-labelledby="custom-attributes-title">
+      <colgroup>
+        <col
+          ${ref(element => {
+            (element as HTMLTableColElement | undefined)?.style.setProperty(
+              'width',
+              `${nameWidth}%`,
+            );
+          })}
+        />
+        <col />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col">
+            Name
+            <span
+              class="attribute-resizer"
+              role="separator"
+              tabindex="0"
+              aria-label="Resize attribute columns"
+              aria-orientation="vertical"
+              aria-valuemin=${min}
+              aria-valuemax=${max}
+              aria-valuenow=${nameWidth}
+              aria-valuetext=${`Name column ${nameWidth}%`}
+              @pointerdown=${(event: PointerEvent) => {
+                if (!event.isPrimary || event.button !== 0) return;
+                const handle = event.currentTarget as HTMLElement;
+                handle.setPointerCapture(event.pointerId);
+              }}
+              @pointermove=${(event: PointerEvent) => {
+                const handle = event.currentTarget as HTMLElement;
+                if (!handle.hasPointerCapture(event.pointerId)) return;
+                const box = handle.closest('table')!.getBoundingClientRect();
+                if (box.width)
+                  setWidth(((event.clientX - box.left) / box.width) * 100);
+              }}
+              @keydown=${(event: KeyboardEvent) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+                  return;
+                event.preventDefault();
+                setWidth(nameWidth + (event.key === 'ArrowLeft' ? -5 : 5));
+              }}
+            ></span>
+          </th>
+          <th scope="col">Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${attributes.map(
+          ({ name, value }) =>
+            html`<tr>
+              <th scope="row">${name}</th>
+              <td>${value}</td>
+            </tr>`,
+        )}
+      </tbody>
+    </table>`;
 }
 
 /**
@@ -648,12 +714,14 @@ function keysView(
   app: App,
   keys: readonly KeyState[],
   actions: RelationshipActions,
+  copiedKey?: KeyRef,
 ): TemplateResult {
   return html`
     <h4 class="group-title">API Keys</h4>
     <ul class="relation-list keys">
       ${app.keys.map((key, index) => {
         const state = keys[index];
+        const copied = copiedKey?.app === app.id && copiedKey.key === index;
         const products = key.products.map(product =>
           product.status === 'pending'
             ? `${product.name} (waiting for approval)`
@@ -668,23 +736,33 @@ function keysView(
             : 'Never expires',
           products.length
             ? `API products: ${products.join(', ')}`
-            : 'No linked API product',
+            : 'No API products linked',
         ].filter(Boolean);
-        return html`<li data-tooltip=${more.join('\n')}>
-          ${statusIcon(signs[state.sign])}<span>${state.name}</span>
+        return html`<li>
+          ${statusWithTooltip(signs[state.sign], state.label)}
+          <span data-tooltip=${more.join('\n')}>${state.name}</span>
           ${
             key.hint
               ? html`<button
-                  class="icon-button"
-                  data-tooltip="Copy API Key"
-                  aria-label=${`Copy API Key ${state.name}`}
-                  @click=${() => actions.copyKey(app.id, index)}
+                  type="button"
+                  class="icon-button key-copy"
+                  aria-disabled=${copied ? 'true' : 'false'}
+                  aria-label=${
+                    copied
+                      ? `Copied API Key ${state.name}`
+                      : `Copy API Key ${state.name}`
+                  }
+                  @click=${() => {
+                    if (!copied) actions.copyKey(app.id, index);
+                  }}
                 >
-                  <vscode-icon name="copy"></vscode-icon>
+                  <vscode-icon
+                    name=${copied ? 'check' : 'copy'}
+                    aria-hidden="true"
+                  ></vscode-icon>
                 </button>`
               : nothing
           }
-          <span class="muted">${state.label}</span>
           <span class="sr-only">${more.join('. ')}</span>
         </li>`;
       })}
@@ -701,30 +779,14 @@ function facts(node: GraphNode, state: RelationshipState): TemplateResult[] {
           html`<dt>${term}</dt>
             <dd>${value}</dd>`,
         ];
-  const attributes = (list: { name: string; value: string }[]) =>
-    list.length
-      ? fact(
-          'Attributes',
-          html`${list.map(
-            attribute =>
-              html`<div>
-                <span class="muted">${attribute.name}</span> ${attribute.value}
-              </div>`,
-          )}`,
-        )
-      : [];
   if (node.owner) {
     return [
       ...fact('Name', node.owner.displayName),
       ...fact('Created', date(node.owner.createdAt)),
-      ...attributes(node.owner.attributes),
     ];
   }
   if (node.app) {
-    return [
-      ...fact('Created', date(node.app.createdAt)),
-      ...attributes(node.app.attributes),
-    ];
+    return fact('Created', date(node.app.createdAt));
   }
   if (node.product) {
     const product = node.product;
@@ -743,7 +805,6 @@ function facts(node: GraphNode, state: RelationshipState): TemplateResult[] {
         product.environments.length ? product.environments.join(', ') : 'All',
       ),
       ...fact('Quota', product.quota),
-      ...attributes(product.attributes),
     ];
   }
   if (node.hooks?.length) {
@@ -777,7 +838,7 @@ function liveState(
 /** What an edge between an app and an API product says, if anything. */
 function approval(kind: string | undefined): string | undefined {
   if (kind === 'pending') return 'Waiting for approval';
-  if (kind === 'revoked') return 'No working API key';
+  if (kind === 'revoked') return 'No usable API key';
   return undefined;
 }
 

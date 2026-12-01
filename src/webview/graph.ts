@@ -85,7 +85,7 @@ export type Graph = {
 
 /** The visible nodes of each column in order, and the edges between them. */
 export type Layout = {
-  columns: { ids: string[]; hidden: number }[];
+  columns: { ids: string[] }[];
   /** Per gap between columns: edges from a row on the left to one on the right. */
   gutters: { from: number; to: number; kind?: GraphEdge['kind'] }[][];
 };
@@ -193,7 +193,7 @@ export function buildGraph(
       name: product.name,
       terms: terms(product.name, product.displayName, product.attributes),
       sign: available ? 'good' : 'none',
-      label: `${available ? 'Available' : 'Not available'} in ${environment}`,
+      label: available ? 'Available' : 'Not available',
       findings: available
         ? []
         : [{ tone: 'info', text: `Not available in ${environment}` }],
@@ -250,10 +250,16 @@ export function buildGraph(
   for (const node of nodes.values()) {
     if (node.column === 'products' && node.product) {
       if (!incoming.has(node.id)) {
-        node.findings.push({ tone: 'info', text: 'No API key is for it' });
+        node.findings.push({
+          tone: 'info',
+          text: 'No API keys are associated with this product',
+        });
       }
       if (!outgoing.has(node.id)) {
-        node.findings.push({ tone: 'info', text: 'Lists no API proxies' });
+        node.findings.push({
+          tone: 'info',
+          text: 'This product lists no API proxies',
+        });
       }
     }
     if (
@@ -262,7 +268,7 @@ export function buildGraph(
       data.products &&
       !incoming.has(node.id)
     ) {
-      node.findings.push({ tone: 'info', text: 'No linked API product' });
+      node.findings.push({ tone: 'info', text: 'No API products linked' });
     }
   }
   return { nodes, edges, outgoing, incoming };
@@ -299,39 +305,27 @@ export function lineage(graph: Graph, roots: Iterable<string>): Set<string> {
 }
 
 /**
- * Lays out the shown nodes, at most `limit` per column: the `first` ones,
- * then those with errors or warnings, then by name. Rows are ordered to
+ * Lays out the shown nodes in their columns. Rows are ordered to
  * reduce crossing edges; flow hook edges are drawn only with `hooks`.
  */
 export function layout(
   graph: Graph,
   shown: ReadonlySet<string> | undefined,
-  options: { limit: number; hooks: boolean; first?: ReadonlySet<string> },
+  options: { hooks: boolean },
 ): Layout {
   const byName = (a: GraphNode, b: GraphNode) =>
     a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-  const visible = columns.map(column => {
-    const candidates = [...graph.nodes.values()]
+  const order = columns.map(column =>
+    [...graph.nodes.values()]
       .filter(node => node.column === column && (!shown || shown.has(node.id)))
-      .sort(
-        (a, b) =>
-          Number(!options.first?.has(a.id)) -
-            Number(!options.first?.has(b.id)) ||
-          severity(a) - severity(b) ||
-          byName(a, b),
-      );
-    const kept = candidates.slice(0, options.limit).sort(byName);
-    return {
-      ids: kept.map(node => node.id),
-      hidden: candidates.length - kept.length,
-    };
-  });
+      .sort(byName)
+      .map(node => node.id),
+  );
   const drawn = (edge: GraphEdge) => options.hooks || edge.kind !== 'hook';
   const name = (id: string) => graph.nodes.get(id)?.name ?? id;
 
   // ponytail: barycenter sweeps only, without transpositions; they untangle
   // the edges of typical organizations, a crossing-minimal order is NP-hard
-  const order = visible.map(column => column.ids);
   const sweep = (column: number, neighbor: number) => {
     const places = new Map(order[neighbor].map((id, row) => [id, row]));
     const center = new Map<string, number>();
@@ -374,10 +368,7 @@ export function layout(
     }),
   );
   return {
-    columns: order.map((ids, column) => ({
-      ids,
-      hidden: visible[column].hidden,
-    })),
+    columns: order.map(ids => ({ ids })),
     gutters,
   };
 }
@@ -422,7 +413,7 @@ function keyState(key: ApiKey, index: number, now: number): KeyState {
   const worst =
     findings.find(finding => finding.tone === 'error') ?? findings[0];
   return {
-    name: key.hint ? `…${key.hint}` : `Key ${index + 1}`,
+    name: key.hint ? `*****${key.hint}` : `Key ${index + 1}`,
     sign: worst
       ? worst.tone === 'error'
         ? 'error'
@@ -455,7 +446,7 @@ function appState(
       key.findings.map((finding): Finding => ({
         tone: replaced[index] ? 'info' : finding.tone,
         // Keys without their last characters are named "Key 2" already
-        text: `${key.name.startsWith('…') ? 'Key ' : ''}${key.name}: ${finding.text}`,
+        text: `${key.name.startsWith('*****') ? 'Key ' : ''}${key.name}: ${finding.text}`,
         key: index,
       })),
     ),
@@ -504,11 +495,6 @@ function terms(
     ...(displayName ? [displayName] : []),
     ...attributes.map(attribute => `${attribute.name}=${attribute.value}`),
   ].map(term => term.toLowerCase());
-}
-
-function severity(node: GraphNode): number {
-  if (node.findings.some(finding => finding.tone === 'error')) return 0;
-  return node.findings.some(finding => finding.tone === 'warning') ? 1 : 2;
 }
 
 /** Returns a day such as 2027-01-13, the same in every time zone. */

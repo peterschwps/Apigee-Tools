@@ -165,6 +165,144 @@ export type Snapshot = {
 /** An API key by its app and its position among the app's keys. */
 export type KeyRef = { app: string; key: number };
 
+/** Signs of the flow view, by their key in the dashboard's signs. */
+export type FlowSign = 'warning' | 'error' | 'unknown' | 'differs' | 'none';
+
+/** A step of a flow: the policy it runs. */
+export type FlowStep = {
+  /** Stays the same across rebuilds, so that focus can stay on the step. */
+  key: string;
+  /** Where it opens: an index into the places that the host keeps. */
+  at: number;
+  /** The policy's name. */
+  name: string;
+  /** The policy's type; absent when the bundle has no such policy. */
+  type?: string;
+  condition?: string;
+  sign?: FlowSign;
+  /** Whether it shows muted, such as a disabled policy. */
+  muted?: boolean;
+  /** Further facts for its tooltip and screen readers. */
+  facts: string[];
+};
+
+/** A case of a first-match group: a conditional flow, route, or fault rule. */
+export type FlowCase = {
+  key: string;
+  at?: number;
+  /** Its position in evaluation order; absent for No Match. */
+  number?: number;
+  name: string;
+  /** What it matches, in short, such as "POST /orders". */
+  summary?: string;
+  condition?: string;
+  /** Where a route rule sends the request; absent for a null route. */
+  destination?: string;
+  sign?: FlowSign;
+  muted?: boolean;
+  /** For route rules: whether the view follows this route to its target. */
+  followed?: boolean;
+  facts: string[];
+  steps: FlowStep[];
+};
+
+/** A part of an endpoint: a list of steps, or a first-match group. */
+export type FlowSegment = {
+  /** Apigee's element name, such as PreFlow or DefaultFaultRule. */
+  label: string;
+} & ({ steps: FlowStep[] } | { cases: FlowCase[] });
+
+/** A stage of a band, in the order in which Apigee runs it. */
+export type FlowItem =
+  | { kind: 'client'; key: string; basePath?: string }
+  | {
+      kind: 'hook';
+      key: string;
+      point: FlowHookPoint;
+      /** The shared flow attached to the hook. */
+      sharedFlow: string;
+      /** Its revision deployed in the environment. */
+      revision?: string;
+      sign?: FlowSign;
+      facts: string[];
+      /** The steps of that revision; absent when it could not be read. */
+      steps?: FlowStep[];
+    }
+  | {
+      kind: 'endpoint';
+      key: string;
+      at: number;
+      role: 'proxy' | 'target' | 'shared';
+      name: string;
+      sign?: FlowSign;
+      facts: string[];
+      segments: FlowSegment[];
+    }
+  | {
+      kind: 'routes';
+      key: string;
+      /** The proxy endpoint whose route rules these are, by position. */
+      endpoint: number;
+      cases: FlowCase[];
+      /** Set when a request can match no route rule. */
+      sign?: FlowSign;
+      facts: string[];
+    }
+  | {
+      kind: 'backend';
+      key: string;
+      at?: number;
+      text: string;
+      sign?: FlowSign;
+      facts: string[];
+    };
+
+/** The stages of one way through an endpoint, such as the request. */
+export type FlowBand = {
+  kind:
+    'request' | 'backend' | 'response' | 'event' | 'error' | 'after' | 'steps';
+  items: FlowItem[];
+};
+
+/** A proxy endpoint from the client to the backend and back, or a shared flow. */
+export type FlowMap = { key: string; title: string; bands: FlowBand[] };
+
+/** Where the flow view reads a bundle: the workspace, or an environment. */
+export type FlowSource = {
+  /** Empty for the workspace, else the environment's name. */
+  id: string;
+  label: string;
+};
+
+/** What the flow view shows: the flow of one bundle. */
+export type FlowView = {
+  /** Counts the models; places of other versions are ignored. */
+  version: number;
+  kind: Kind;
+  name: string;
+  /** The bundles that Back and Forward lead to, by name. */
+  back?: string;
+  forward?: string;
+  /** Workspace-relative path of the local copy; absent without one. */
+  path?: string;
+  /** The source shown, by its id. */
+  source: string;
+  sources: FlowSource[];
+  organization?: string;
+  /** Whether environments can be chosen, or what keeps them from it. */
+  environments:
+    'ready' | 'untrusted' | 'unloaded' | 'loading' | 'problem' | 'undeployed';
+  problem?: Problem;
+  /** Whether the dashboard is loading the organization. */
+  loading: boolean;
+  /** The deployment shown, in an environment. */
+  cell?: Cell;
+  /** How many files differ from the local copy, in an environment. */
+  changes?: number;
+  maps: FlowMap[];
+  notes: Note[];
+};
+
 export type HostMessage =
   | { type: 'snapshot'; snapshot: Snapshot }
   // Apart from the snapshot, which is posted often, since it can be large
@@ -172,7 +310,9 @@ export type HostMessage =
   // Pin or Unpin from the context menu of a node in the graph; empty unpins
   | { type: 'pin'; node: string }
   // The answer to a key search: where the key is, if any app has it
-  | { type: 'keyOwner'; found?: KeyRef };
+  | { type: 'keyOwner'; found?: KeyRef }
+  | { type: 'keyCopied'; organization: string; key: KeyRef }
+  | { type: 'flow'; flow: FlowView };
 
 export type WebviewMessage =
   | { type: 'ready' }
@@ -185,6 +325,23 @@ export type WebviewMessage =
   | { type: 'findKey'; key: string }
   | { type: 'copyKey'; app: string; key: number }
   | { type: 'openBundle'; path: string }
+  // The flow view: open a place of a model, or of the shared flow of a flow
+  // hook, or follow another route rule
+  | { type: 'flowOpen'; version: number; at: number; hook?: FlowHookPoint }
+  | { type: 'flowRoute'; version: number; endpoint: number; route: number }
+  | { type: 'flowSource'; source: string }
+  | { type: 'flowBack' }
+  | { type: 'flowForward' }
+  // Shows the flow of a proxy or shared flow, in an environment if given
+  | { type: 'showFlow'; kind: Kind; name: string; environment?: string }
   | { type: 'signIn' }
   | { type: 'settings' }
   | { type: 'trust' };
+
+/**
+ * Names an endpoint by its kind and its name; an endpoint named default, as
+ * most are, goes by its kind alone.
+ */
+export function named(kind: string, name: string): string {
+  return name === 'default' ? kind : `${kind} ${name}`;
+}
