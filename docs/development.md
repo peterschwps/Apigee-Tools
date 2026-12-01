@@ -15,8 +15,9 @@ TypeScript sources are formatted with Prettier. Run `npm run format` before comm
 - `src/directives.ts` applies inline `apigee-tools disable` comments.
 - `src/fixes.ts` computes quick-fix edits without depending on VS Code.
 - `src/extension.ts` handles VS Code settings, events, and diagnostics.
-- `src/gcloud.ts` runs `gcloud` for the dashboard and keeps the access token in memory; `src/apigee.ts` is the read-only Apigee API client and builds the relationships model; `src/revision.ts` unzips deployed revisions, compares them with local bundles, and finds the shared flows they call. None of them depends on VS Code.
+- `src/gcloud.ts` runs `gcloud` for the dashboard and keeps the access token in memory; `src/apigee.ts` is the Apigee API client and builds the relationships model; `src/revision.ts` unzips deployed revisions, compares them with local bundles, and finds the shared flows they call. None of them depends on VS Code.
 - `src/dashboard.ts` hosts the dashboard webview, and `src/protocol.ts` types the messages between the extension and the webview.
+- `src/kvm.ts` recognizes, formats, and compacts the values of key value maps and reads KeyValueMapOperations policies, without depending on VS Code. `src/kvmFiles.ts` serves entries as `apigee-kvm:` documents whose save writes to Apigee, `src/kvmInsights.ts` adds hovers, diagnostics, and the Repair PEM quick fix to them, and `src/kvmTab.ts` runs the Key Value Maps tab in the extension.
 - `src/webview/` contains the dashboard UI (Lit and VS Code Elements). It has its own `tsconfig.json` with DOM types, and `npm run build:webview` bundles it into `dist/webview`. `src/webview/graph.ts` builds and lays out the relationships graph without Lit or the DOM.
 - `src/flow.ts` reads the flows of a bundle from its files and arranges them for the flow view, without depending on VS Code; `src/flowPanel.ts` hosts that view in a tab of the editor.
 - `src/cli.ts` runs the same checks from the command line; it is built to `dist/cli.js` and excluded from the VSIX. `npm run package:npm` stages the npm package of the CLI and checks its contents and the installed command; CI runs this check on every push.

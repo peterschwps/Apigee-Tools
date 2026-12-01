@@ -2,7 +2,7 @@
   "name": "apigee-tools",
   "displayName": "Apigee Tools",
   "publisher": "peterschwps",
-  "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, and a read-only dashboard of an organization's deployments.",
+  "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, and a dashboard of an organization's deployments and key value maps.",
   "version": "0.1.8",
   "private": false,
   "license": "MIT",

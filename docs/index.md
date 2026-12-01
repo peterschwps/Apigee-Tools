@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a [dashboard](#dashboard) of an Apigee organization's deployments and key value maps. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 
@@ -199,7 +199,7 @@ The dashboard shows what is deployed in an Apigee X organization next to the bun
 
 - The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) where the extension runs: on your computer, or on the remote host, in WSL, or in the container when you work remotely.
 - A sign-in with `gcloud auth login`. Without one, the dashboard offers a button that runs the command in a terminal.
-- A role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`).
+- A role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`). Changing key value maps needs a role such as Apigee Environment Admin (`roles/apigee.environmentAdmin`) or API Admin (`roles/apigee.apiAdminV2`).
 
 The dashboard selects the organization you chose last in this workspace, otherwise the project of your GCloud configuration, otherwise the first organization the account can access. If the account may not list organizations, the GCloud project comes first. The header switches between organizations and filters the environments.
 
@@ -238,12 +238,39 @@ A dashed line in the warning color leads from an app to an API product that its 
 - Shared flow calls come from the FlowCallout policies of the deployed revisions. Names set through variables are not resolved, and a FlowCallout counts even when no step runs it.
 - Apigee lists at most 1,000 developers; app owners beyond them show without name or status.
 
+### Key value maps
+
+**Key Value Maps** lists the maps of the environment chosen at the top and of the organization; the maps of API proxies load when you open **API Proxies**, which reads every proxy. A lock marks maps that mask their values. The chosen map lists its entries with an icon for the format of each value and the value on one line. Filter them by name or value, and by format with the filter icon in the Format header.
+
+The format is recognized from the value: JSON, a key set (JWKS), XML, a certificate, a public or private key, other PEM blocks, a JWT, a URL, a comma-separated list, a number, a boolean, or text. A warning marks invalid JSON, a PEM block with broken line breaks, and a certificate that expires within 30 days; an error marks an expired certificate. Hovering over the format icon names it and adds details, such as the number of list items or a certificate's subject and end date.
+
+Values that look like secrets show as dots: private keys, JWTs, Base64 of a user and password, JSON with `private_key`, `client_secret`, or `password`, and values whose name contains secret, password, pwd, token, api-key, private, or credential. The dashboard never receives these values; the editor shows them when you open the entry. A map that masks its values returns none: its entries open empty, and saving replaces the value.
+
+**Editing:** a name opens the value in an editor beside the dashboard, as it is stored. **Format Value** in the editor's title bar formats JSON and XML; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written. Saving writes the value to Apigee, also when VS Code saves automatically:
+
+- JSON and XML are saved without the whitespace between tokens and tags; XML that declares `xml:space="preserve"` stays as it is.
+- PEM blocks are saved without indentation, and line breaks at the end of any value are removed.
+- Invalid JSON is not saved, and neither is invalid XML that declares itself as XML or was XML before. Other markup, such as HTML, is saved as text.
+- A value above 10 KB is not saved.
+- If the value changed in Apigee since you opened it, VS Code asks before replacing it.
+
+**New Entry** asks for a key and opens an empty editor; the first save creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map** creates a map in the environment, in the organization, or for an API proxy, with values shown or masked. **Delete Entry**, in the editor's title bar or the context menu of an entry, and **Delete Map** always ask first. Saving to an environment listed in `apigeeTools.protectedEnvironments` asks as well; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
+
+**Compare** shows a map of an environment beside the map of the same name in another environment: whether each entry is the same there, differs, is missing, or exists only there. The icon of a difference opens both values side by side, formatted. Right-click an entry to copy it to the other environment or from it; copying asks first.
+
+**Used By** lists the KeyValueMapOperations policies of the bundles in your workspace that use the map, with the keys they read and how long they cache values: 300 seconds unless `ExpiryTimeInSecs` says otherwise, so proxies see a change only once their cache expires. A key that a bundle deployed in the environment reads but the map lacks shows as a row with a warning; clicking it creates the entry. Keys named through variables are not resolved.
+
+**Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over a JWT its decoded header and payload, and over a JWKS its keys. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
+
+**Export to a File** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`, after a warning if it holds secrets; values of masked maps cannot be exported. **Import from a File** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
+
 ### Settings
 
 | Setting | Use |
 | --- | --- |
 | `apigeeTools.gcloudPath` | Optional path to the CLI executable: `gcloud.cmd` on Windows, `gcloud` on macOS/Linux. Leave empty to detect it on the extension host's `PATH`.  |
 | `apigeeTools.gcloudConfiguration` | A named GCloud configuration, such as one per customer, instead of the active one. |
+| `apigeeTools.protectedEnvironments` | Environments, such as `prod`, in which saving a key value map entry asks first. |
 
 The dashboard and sign-in action resolve the CLI from `PATH` unless an explicit path is set. Restart VS Code after changing `PATH`. In WSL, SSH, or Dev Containers, the CLI must be available where the extension runs.
 
@@ -251,11 +278,13 @@ Organizations with data residency work when GCloud uses their regional endpoint 
 
 ### Data and access
 
-The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard only reads; it never deploys, undeploys, or changes anything.
+The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard never deploys or undeploys. It changes only key value maps, and only when you save, delete, copy, or import an entry, or create or delete a map.
 
 Data loads when you open the dashboard, also when VS Code restores it after a restart, when you refresh it, or when you switch the organization. The status of the deployments and their comparison with the workspace load for the environment chosen at the top; another environment loads its own when you choose it, and what has loaded stays until you refresh. The details of a proxy or shared flow check its status in the other environments. A network failure or an exhausted quota stops the remaining checks, and a notice says so. Notes above the tabs close with their × button and stay hidden until you close the dashboard; a note whose text changes shows again.
 
 The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads at most 200 revisions per load, recent deployments first, and each revision once per session; a notice says when a refresh reads more. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
+
+The Key Value Maps tab reads the maps of the chosen environment and of the organization when it opens, and the entries of each map; the maps of API proxies only once you open them. Values that look like secrets stay in the memory of the extension, as do the values that a comparison reads. The policies under Used By come from the bundles in your workspace, without a request to the API.
 
 In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
 
