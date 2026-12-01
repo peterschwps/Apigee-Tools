@@ -187,6 +187,55 @@ export type Snapshot = {
 /** An API key by its app and its position among the app's keys. */
 export type KeyRef = { app: string; key: number };
 
+/** An entry of a key value map, as the Key Value Maps tab lists it. */
+export type KvmEntry = {
+  name: string;
+  format: ValueFormat;
+  /** For the preview and the search; absent for secrets and masked values. */
+  value?: string;
+  secret: boolean;
+  /** What is wrong with the value, such as invalid JSON. */
+  problem?: { sign: 'warning' | 'error'; message: string };
+  /** Short descriptions for the tooltip, such as "3 items". */
+  facts: string[];
+};
+
+/** A key value map of the Key Value Maps tab. */
+export type KvmMap = {
+  /** Scope and name, such as `environment/eval/settings`. */
+  id: string;
+  scope: KvmScope;
+  name: string;
+  /** Whether Apigee masks the values; known once the map was read. */
+  masked?: boolean;
+  /** Absent until the map was read. */
+  entries?: KvmEntry[];
+  /** Why the entries could not be read. */
+  error?: string;
+};
+
+/** What the Key Value Maps tab shows: the maps of an environment. */
+export type KvmState = {
+  organization: string;
+  /** The environment whose maps show beside those of the organization. */
+  environment: string;
+  loading: boolean;
+  /** Maps of the environment and the organization, then of API proxies. */
+  maps: KvmMap[];
+  /** Maps of API proxies take a request per proxy, so they load on demand. */
+  proxies: 'idle' | 'loading' | 'loaded';
+  /** A map to choose, such as one just created; the tab chooses it once. */
+  focus?: string;
+  notes: Note[];
+};
+
+/** Returns the id of a map, unique in an organization. */
+export function kvmMapId(scope: KvmScope, name: string): string {
+  return scope.kind === 'organization'
+    ? `organization/${name}`
+    : `${scope.kind}/${scope.name}/${name}`;
+}
+
 /** Signs of the flow view, by their key in the dashboard's signs. */
 export type FlowSign = 'warning' | 'error' | 'unknown' | 'differs' | 'none';
 
@@ -334,7 +383,8 @@ export type HostMessage =
   // The answer to a key search: where the key is, if any app has it
   | { type: 'keyOwner'; found?: KeyRef }
   | { type: 'keyCopied'; organization: string; key: KeyRef }
-  | { type: 'flow'; flow: FlowView };
+  | { type: 'flow'; flow: FlowView }
+  | { type: 'kvm'; kvm: KvmState };
 
 export type WebviewMessage =
   | { type: 'ready'; environment?: string }
@@ -359,7 +409,19 @@ export type WebviewMessage =
   | { type: 'showFlow'; kind: Kind; name: string; environment?: string }
   | { type: 'signIn' }
   | { type: 'settings' }
-  | { type: 'trust' };
+  | { type: 'trust' }
+  // The Key Value Maps tab: the maps of an environment, those of API proxies,
+  // and the entries of one map, which also come first when it is chosen
+  | { type: 'kvm'; organization: string; environment: string; map?: string }
+  | { type: 'kvmProxies'; organization: string }
+  | { type: 'kvmSelect'; organization: string; map: string }
+  // Entries open as documents beside the dashboard; a name to create may be
+  // given, such as a key that a proxy reads but the map lacks
+  | { type: 'kvmOpen'; organization: string; map: string; entry: string }
+  | { type: 'kvmNewEntry'; organization: string; map: string; entry?: string }
+  | { type: 'kvmDelete'; organization: string; map: string; entry: string }
+  | { type: 'kvmNewMap'; organization: string }
+  | { type: 'kvmDeleteMap'; organization: string; map: string };
 
 /**
  * Names an endpoint by its kind and its name; an endpoint named default, as

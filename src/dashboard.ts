@@ -20,6 +20,7 @@ import {
 } from './apigee';
 import { registerFlowPanel, type Deployment } from './flowPanel';
 import { registerKvmFiles } from './kvmFiles';
+import { kvmTab } from './kvmTab';
 import {
   gcloudCommand,
   gcloudConfig,
@@ -168,12 +169,25 @@ export function registerDashboard(
     signIn,
   });
 
-  // Entries of key value maps open as documents that save to Apigee
-  registerKvmFiles(context, {
+  // Entries of key value maps open as documents that save to Apigee, beside
+  // the dashboard
+  const kvmFiles = registerKvmFiles(context, {
     client: async () => {
       const current = (session ??= await startSession());
       return apigeeClient(current.tokens, current.base);
     },
+  });
+  const kvm = kvmTab({
+    snapshot: () => snapshot,
+    client: async signal => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base, { signal });
+    },
+    send,
+    column: () =>
+      panel?.viewColumn ? panel.viewColumn + 1 : vscode.ViewColumn.Beside,
+    files: kvmFiles,
+    log: host.log,
   });
 
   const statusItem = vscode.window.createStatusBarItem(
@@ -239,6 +253,35 @@ export function registerDashboard(
     ),
     vscode.commands.registerCommand('apigeeTools.unpin', () =>
       send({ type: 'pin', node: '' }),
+    ),
+  );
+
+  // Open and Delete Entry in the context menu of an entry of a key value map;
+  // the tab checks the map and the entry, which come from the webview
+  const entryCommand =
+    (type: 'kvmOpen' | 'kvmDelete') =>
+    async (target?: {
+      organization?: unknown;
+      map?: unknown;
+      entry?: unknown;
+    }) => {
+      const { organization, map, entry } = target ?? {};
+      if (
+        typeof organization === 'string' &&
+        typeof map === 'string' &&
+        typeof entry === 'string'
+      ) {
+        await kvm.handle({ type, organization, map, entry });
+      }
+    };
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'apigeeTools.openKvmEntry',
+      entryCommand('kvmOpen'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.deleteKvmEntry',
+      entryCommand('kvmDelete'),
     ),
   );
 
@@ -324,6 +367,7 @@ export function registerDashboard(
       relationshipsWanted = false;
       relationships = undefined;
       keyOwners = new Map();
+      kvm.reset();
       panel = undefined;
       ready = false;
       picked = undefined;
@@ -345,6 +389,7 @@ export function registerDashboard(
         selectedEnvironment = message.environment ?? selectedEnvironment;
         post();
         postRelationships();
+        kvm.post();
         if (
           snapshot.trusted &&
           snapshot.requested &&
@@ -375,6 +420,7 @@ export function registerDashboard(
             overview: undefined,
             rows: undefined,
           };
+          kvm.reset();
           await load();
         }
         break;
@@ -490,6 +536,16 @@ export function registerDashboard(
         break;
       case 'trust':
         await vscode.commands.executeCommand('workbench.trust.manage');
+        break;
+      case 'kvm':
+      case 'kvmProxies':
+      case 'kvmSelect':
+      case 'kvmOpen':
+      case 'kvmNewEntry':
+      case 'kvmDelete':
+      case 'kvmNewMap':
+      case 'kvmDeleteMap':
+        await kvm.handle(message);
         break;
     }
   }
@@ -619,6 +675,7 @@ export function registerDashboard(
       post();
       // Started before any await, so that the tab cannot start a second load
       const relating = relationshipsWanted ? loadRelationships() : undefined;
+      kvm.reload();
 
       // Only an organization chosen in the selector that loaded is remembered
       if (organization === picked) {

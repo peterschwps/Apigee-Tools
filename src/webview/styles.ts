@@ -1537,4 +1537,170 @@ export const styles = css`
   .mark-circle::after {
     border-radius: 50%;
   }
+
+  /* Key Value Maps: the maps on the left, the chosen one on the right */
+  .kvm {
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /* Narrow, as beside an editor, the maps go above the entries */
+  @media (max-width: 700px) {
+    .kvm {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .kvm-maps {
+    display: grid;
+    gap: 2px;
+  }
+
+  .kvm-maps .card-head {
+    margin-bottom: 0;
+  }
+
+  /* Proxies name their maps' group in the weight of content */
+  .kvm-maps .group-title.nested {
+    color: var(--at-text-muted);
+    font-weight: normal;
+  }
+
+  .kvm-list {
+    display: grid;
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .kvm-map {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--at-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .kvm-map:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  /* The chosen map in gray, as VS Code shows a selection in an unfocused list */
+  .kvm-map[aria-current='true'] {
+    outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+    outline-offset: -1px;
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+
+  .kvm-map:focus-visible,
+  .group-toggle:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  .kvm-map-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kvm-count {
+    color: var(--at-text-muted);
+    font-size: 12px;
+  }
+
+  .kvm-lock {
+    color: var(--at-text-muted);
+  }
+
+  .kvm-hint,
+  .kvm-hint.loading {
+    margin: 0;
+    padding: 3px 0;
+  }
+
+  .group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 8px 0 0 -4px;
+    padding: 2px 4px 2px 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--at-text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .group-toggle:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .group-toggle vscode-icon {
+    color: inherit;
+  }
+
+  .kvm-main {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .kvm-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .kvm-title h3 {
+    overflow-wrap: anywhere;
+  }
+
+  .kvm-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Fixed columns, so that long values end in an ellipsis */
+  .kvm-entries {
+    table-layout: fixed;
+  }
+
+  .kvm-entries th:first-child {
+    width: 34%;
+  }
+
+  .kvm-entries .icon-cell {
+    width: 72px;
+  }
+
+  .kvm-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--vscode-editor-font-family);
+    font-size: 12px;
+  }
+
+  .kvm-error {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kvm-none {
+    padding: 8px 0;
+  }
 `;

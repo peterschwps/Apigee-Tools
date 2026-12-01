@@ -138,6 +138,16 @@
         "title": "Delete Entry",
         "category": "Apigee Tools",
         "icon": "$(trash)"
+      },
+      {
+        "command": "apigeeTools.openKvmEntry",
+        "title": "Open",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.deleteKvmEntry",
+        "title": "Delete Entry",
+        "category": "Apigee Tools"
       }
     ],
     "menus": {
@@ -157,6 +167,14 @@
         {
           "command": "apigeeTools.deleteEntry",
           "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.openKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.deleteKvmEntry",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -186,6 +204,16 @@
           "command": "apigeeTools.unpin",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && nodePinned",
           "group": "pin@2"
+        },
+        {
+          "command": "apigeeTools.openKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry'",
+          "group": "entry@1"
+        },
+        {
+          "command": "apigeeTools.deleteKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry'",
+          "group": "entry@2"
         }
       ]
     }

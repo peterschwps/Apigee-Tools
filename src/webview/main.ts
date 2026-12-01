@@ -18,6 +18,7 @@ import type {
   FlowView,
   HostMessage,
   KeyRef,
+  KvmState,
   Problem,
   Relationships,
   Snapshot,
@@ -43,26 +44,29 @@ import {
   type FlowActions,
 } from './flow';
 import type { Column } from './graph';
+import { kvmTab, type KvmActions, type KvmView } from './kvms';
 import { overview } from './overview';
 import { relationshipsTab, type RelationshipActions } from './relationships';
 import { styles } from './styles';
 import { tooltips } from './tooltip';
 
 /** The view state that survives reloads of the webview. */
-type ViewState = DeploymentView & {
-  tab: number;
-  /** Notes closed by the user, hidden until the dashboard closes. */
-  dismissed: string[];
-  /** The node chosen in the Relationships tab, or empty. */
-  node: string;
-  /** The node whose chain stays shown in the Relationships tab, or empty. */
-  pinned: string;
-  /** Percentage of the custom attributes table used for the name column. */
-  attributeNameWidth?: number;
-};
+type ViewState = DeploymentView &
+  KvmView & {
+    tab: number;
+    /** Notes closed by the user, hidden until the dashboard closes. */
+    dismissed: string[];
+    /** The node chosen in the Relationships tab, or empty. */
+    node: string;
+    /** The node whose chain stays shown in the Relationships tab, or empty. */
+    pinned: string;
+    /** Percentage of the custom attributes table used for the name column. */
+    attributeNameWidth?: number;
+  };
 
-// The index of the Relationships tab
+// The indexes of the tabs that load their data once shown
 const relationshipsIndex = 2;
+const kvmIndex = 3;
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewMessage): void;
@@ -126,6 +130,7 @@ class ApigeeDashboard extends LitElement {
     missingKey: { state: true },
     copiedKey: { state: true },
     roving: { state: true },
+    kvm: { state: true },
   };
 
   static override styles = styles;
@@ -139,9 +144,14 @@ class ApigeeDashboard extends LitElement {
   declare missingKey: boolean;
   declare copiedKey: KeyRef | undefined;
   declare roving: Partial<Record<Column, string>>;
+  declare kvm: KvmState | undefined;
 
   /** Whether the Relationships tab asked the host for its data. */
   private relationshipsRequested = false;
+  /** The organization and environment whose key value maps were asked for. */
+  private kvmRequested = '';
+  /** The map that the host last asked to choose, chosen once. */
+  private kvmFocus = '';
   private copiedKeyTimer?: ReturnType<typeof setTimeout>;
 
   /** Hides the tooltip once a render removed its element. */
@@ -169,6 +179,21 @@ class ApigeeDashboard extends LitElement {
         name: row.name,
         environment: this.effectiveView(this.snapshot).environment,
       });
+    },
+  };
+
+  // Choosing a map reads its entries first
+  private readonly kvmActions: KvmActions = {
+    send,
+    setView: patch => {
+      this.setView(patch);
+      if (patch.kvmMap && this.snapshot?.organization) {
+        send({
+          type: 'kvmSelect',
+          organization: this.snapshot.organization,
+          map: patch.kvmMap,
+        });
+      }
     },
   };
 
@@ -251,6 +276,7 @@ class ApigeeDashboard extends LitElement {
     this.query = '';
     this.missingKey = false;
     this.roving = {};
+    this.kvm = undefined;
     const saved = vscode.getState();
     this.view = {
       tab: 0,
@@ -266,6 +292,11 @@ class ApigeeDashboard extends LitElement {
       comparison: Array.isArray(saved?.comparison) ? saved.comparison : [],
       node: typeof saved?.node === 'string' ? saved.node : '',
       pinned: typeof saved?.pinned === 'string' ? saved.pinned : '',
+      kvmMap: typeof saved?.kvmMap === 'string' ? saved.kvmMap : '',
+      kvmFilter: typeof saved?.kvmFilter === 'string' ? saved.kvmFilter : '',
+      kvmSort: saved?.kvmSort === 'desc' ? 'desc' : 'asc',
+      kvmFormats: Array.isArray(saved?.kvmFormats) ? saved.kvmFormats : [],
+      kvmProxies: saved?.kvmProxies === true,
     };
     window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const message = event.data;
@@ -289,6 +320,14 @@ class ApigeeDashboard extends LitElement {
         this.copiedKeyTimer = setTimeout(() => {
           this.copiedKey = undefined;
         }, 900);
+      } else if (message?.type === 'kvm') {
+        this.kvm = message.kvm;
+        // A map just created is chosen once
+        const focus = message.kvm.focus;
+        if (focus && focus !== this.kvmFocus) {
+          this.kvmFocus = focus;
+          this.setView({ kvmMap: focus });
+        }
       } else if (message?.type === 'snapshot') {
         if (message.snapshot.organization !== this.snapshot?.organization) {
           this.copiedKey = undefined;
@@ -317,11 +356,26 @@ class ApigeeDashboard extends LitElement {
             item instanceof HTMLElement && item.matches('.graph [data-id]'),
         );
       const id = node?.dataset.id;
+      // An entry of a key value map offers Open and Delete Entry
+      const entry = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement && item.matches('tr[data-entry]'),
+        );
       if (id) {
         this.dataset.vscodeContext = JSON.stringify({
           webviewSection: 'node',
           node: id,
           nodePinned: Boolean(node.querySelector('.pin')),
+          preventDefaultContextMenuItems: true,
+        });
+      } else if (entry && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmEntry',
+          organization: this.snapshot.organization,
+          map: entry.dataset.map,
+          entry: entry.dataset.entry,
           preventDefaultContextMenuItems: true,
         });
       } else {
@@ -344,6 +398,26 @@ class ApigeeDashboard extends LitElement {
     ) {
       this.relationshipsRequested = true;
       send({ type: 'relationships' });
+    }
+    // The Key Value Maps tab loads the maps of each environment it shows
+    const organization = this.snapshot?.organization;
+    if (
+      this.view.tab === kvmIndex &&
+      this.snapshot?.trusted &&
+      this.snapshot.rows &&
+      organization
+    ) {
+      const environment = this.effectiveView(this.snapshot).environment;
+      const requested = `${organization}/${environment}`;
+      if (environment && this.kvmRequested !== requested) {
+        this.kvmRequested = requested;
+        send({
+          type: 'kvm',
+          organization,
+          environment,
+          ...(this.view.kvmMap && { map: this.view.kvmMap }),
+        });
+      }
     }
     if (this.focusNext) {
       const selector = this.focusNext;
@@ -566,6 +640,9 @@ class ApigeeDashboard extends LitElement {
         <vscode-tab-header slot="header">
           <span class="tab-label">Relationships</span>
         </vscode-tab-header>
+        <vscode-tab-header slot="header">
+          <span class="tab-label">Key Value Maps</span>
+        </vscode-tab-header>
         <vscode-tab-panel>${overview(snapshot, this.actions)}</vscode-tab-panel>
         <vscode-tab-panel>${this.deploymentsTab(snapshot)}</vscode-tab-panel>
         <vscode-tab-panel>
@@ -586,6 +663,18 @@ class ApigeeDashboard extends LitElement {
                     attributeNameWidth: this.view.attributeNameWidth,
                   },
                   this.relationshipActions,
+                )
+              : nothing
+          }
+        </vscode-tab-panel>
+        <vscode-tab-panel>
+          ${
+            this.view.tab === kvmIndex
+              ? kvmTab(
+                  snapshot,
+                  this.kvm,
+                  this.effectiveView(snapshot),
+                  this.kvmActions,
                 )
               : nothing
           }

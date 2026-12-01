@@ -52,12 +52,13 @@ export type Actions = {
  * alone; the label is its filter option and, unless a tooltip says more, its
  * tooltip and accessible name.
  */
-type StatusInfo = {
+export type StatusInfo = {
   label: string;
   tooltip?: string;
   /** Codicon name without the `codicon-` prefix. */
   icon: string;
-  tone: 'success' | 'warning' | 'error' | 'info' | 'neutral';
+  /** Plain icons keep the theme's icon color, as they show no state. */
+  tone: 'success' | 'warning' | 'error' | 'info' | 'neutral' | 'plain';
 };
 
 export const kindLabels: Readonly<Record<Kind, string>> = {
@@ -309,7 +310,7 @@ export function deployments(
  * column's states, with "All" first. A click turns a state on or off and
  * leaves the menu open; an active filter fills the icon.
  */
-function columnFilter<Key extends string>(
+export function columnFilter<Key extends string>(
   id: string,
   column: string,
   selected: readonly Key[],
