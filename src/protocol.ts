@@ -10,6 +10,22 @@ export type KvmScope =
   | { kind: 'environment'; name: string }
   | { kind: 'apiProxy'; name: string };
 
+/** What a key value map entry holds, as far as its value tells. */
+export type ValueFormat =
+  | 'json'
+  | 'jwks'
+  | 'xml'
+  | 'certificate'
+  | 'publicKey'
+  | 'privateKey'
+  | 'pem'
+  | 'jwt'
+  | 'url'
+  | 'list'
+  | 'number'
+  | 'boolean'
+  | 'text';
+
 /** Deployment states that the Apigee API reports. */
 export type DeploymentState = 'READY' | 'PROGRESSING' | 'ERROR';
 
