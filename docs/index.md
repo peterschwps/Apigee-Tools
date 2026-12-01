@@ -153,6 +153,8 @@ The comment lists one or more IDs separated by commas, such as `disable=AX101,AX
 Use the light bulb or **Ctrl+.** on a diagnostic:
 
 - **Change to "…"** replaces an AX105 value with the single documented value closest to it, such as `flase` with `false`. No fix is offered when no value is close enough or several are equally close; the diagnostic message names the suggestion.
+- **Remove attribute "…"** removes an unknown or excess attribute or an optional attribute with an invalid value.
+- **Remove <…>** removes an unknown, misplaced, duplicate, or conflicting child element and its contents.
 - **Disable … for this line** inserts the inline suppression comment above the reported line, or extends an existing directive there. It is not offered where a comment cannot be placed, such as inside a multi-line start tag or on the XML declaration line.
 - **Remove policy reference** removes an AX112 manifest entry, including its line when it contains only that entry.
 - **Create policies/….xml** creates and opens an empty file for an AX112 manifest entry. Existing files are preserved. Configure the policy in the new file; this fix checks file existence only.

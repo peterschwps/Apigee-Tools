@@ -528,8 +528,7 @@ function toDiagnostic(
 }
 
 /**
- * Returns the quick fixes for a diagnostic: the documented replacement, the
- * manifest fixes of AX112, and a directive that disables the rule.
+ * Returns fixes for the finding and a directive that disables the rule.
  */
 function quickFixes(
   document: vscode.TextDocument,
@@ -552,7 +551,7 @@ function quickFixes(
     actions.push(action);
   }
   if (remove) {
-    const action = fixAction('Remove policy reference', diagnostic, edit =>
+    const action = fixAction(remove.title, diagnostic, edit =>
       addTextEdit(edit, document, remove),
     );
     actions.push(action);

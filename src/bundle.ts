@@ -149,7 +149,10 @@ async function manifestPolicyIssues(
       end: text.end,
       source,
       severity: 'warning',
-      remove: removeElementEdit(xml, node),
+      remove: {
+        ...removeElementEdit(xml, node),
+        title: 'Remove policy reference',
+      },
       createFile: path.join(bundleRoot, 'policies', `${text.value}.xml`),
     }));
 }
