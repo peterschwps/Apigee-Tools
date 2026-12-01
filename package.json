@@ -52,7 +52,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Linting works in Restricted Mode. The dashboard runs gcloud and reads from the Apigee API, so it needs a trusted workspace."
+      "description": "Linting and the flow view of local bundles work in Restricted Mode. The dashboard and the flow view of environments run gcloud and read from the Apigee API, so they need a trusted workspace."
     }
   },
   "contributes": {
@@ -101,8 +101,55 @@
         "title": "Open Dashboard",
         "category": "Apigee Tools",
         "icon": "$(dashboard)"
+      },
+      {
+        "command": "apigeeTools.pin",
+        "title": "Pin",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.unpin",
+        "title": "Unpin",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.showFlow",
+        "title": "Show Flow",
+        "category": "Apigee Tools",
+        "icon": "$(arrow-swap)"
       }
-    ]
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "apigeeTools.pin",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.unpin",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "apigeeTools.showFlow",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.xml$/i && resourcePath =~ /[\\\\\\/](apiproxy|sharedflowbundle)[\\\\\\/]/i",
+          "group": "navigation"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "apigeeTools.pin",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && !nodePinned",
+          "group": "pin@1"
+        },
+        {
+          "command": "apigeeTools.unpin",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && nodePinned",
+          "group": "pin@2"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:extension && npm run build:webview && tsx scripts/notices.ts",

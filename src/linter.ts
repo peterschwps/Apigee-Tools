@@ -315,7 +315,9 @@ function valueIssue(
   ) {
     return {
       rule: 'AX106',
-      message: spec.format || 'Value does not match the documented format.',
+      message:
+        spec.format ||
+        'Invalid value format. See the linked Apigee documentation.',
       start,
       end,
       source,

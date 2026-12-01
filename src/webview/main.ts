@@ -13,21 +13,38 @@ import '@vscode-elements/elements/dist/vscode-tabs/index.js';
 import '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import type { VscodeSingleSelect } from '@vscode-elements/elements/dist/vscode-single-select/index.js';
 import { html, LitElement, nothing, type TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import type {
+  FlowView,
   HostMessage,
+  KeyRef,
   Problem,
+  Relationships,
   Snapshot,
   WebviewMessage,
 } from '../protocol';
 import {
+  comparisons,
   deployments,
   signs,
+  statuses,
+  statusIcon,
+  statusOf,
   type Actions,
   type DeploymentView,
   type Loaded,
 } from './deployments';
 import { details } from './details';
+import {
+  drawLinks,
+  flowMaps,
+  flowSubtitle,
+  stationKeys,
+  type FlowActions,
+} from './flow';
+import type { Column } from './graph';
 import { overview } from './overview';
+import { relationshipsTab, type RelationshipActions } from './relationships';
 import { styles } from './styles';
 import { tooltips } from './tooltip';
 
@@ -36,7 +53,16 @@ type ViewState = DeploymentView & {
   tab: number;
   /** Notes closed by the user, hidden until the dashboard closes. */
   dismissed: string[];
+  /** The node chosen in the Relationships tab, or empty. */
+  node: string;
+  /** The node whose chain stays shown in the Relationships tab, or empty. */
+  pinned: string;
+  /** Percentage of the custom attributes table used for the name column. */
+  attributeNameWidth?: number;
 };
+
+// The index of the Relationships tab
+const relationshipsIndex = 2;
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewMessage): void;
@@ -66,6 +92,26 @@ const selectWithSpace = (event: KeyboardEvent) => {
   header.click();
 };
 
+/** A held-down key repeats clicks on buttons; one refresh is enough. */
+function ignoreRepeats(element: HTMLElement): void {
+  element.addEventListener(
+    'keydown',
+    event => {
+      const target = event.composedPath()[0] as Element;
+      if (
+        event.repeat &&
+        (target.localName === 'vscode-button' ||
+          target.classList.contains('refresh') ||
+          target.classList.contains('load'))
+      ) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+    },
+    true,
+  );
+}
+
 /** vscode-button clicks on Space but leaves the page to scroll as well. */
 const keepScroll = (event: KeyboardEvent) => {
   if (event.key === ' ') event.preventDefault();
@@ -75,6 +121,11 @@ class ApigeeDashboard extends LitElement {
   static override properties = {
     snapshot: { state: true },
     view: { state: true },
+    relationships: { state: true },
+    query: { state: true },
+    missingKey: { state: true },
+    copiedKey: { state: true },
+    roving: { state: true },
   };
 
   static override styles = styles;
@@ -82,12 +133,19 @@ class ApigeeDashboard extends LitElement {
   // Declared rather than initialized as fields, so that Lit's accessors stay intact
   declare snapshot: Snapshot | undefined;
   declare view: ViewState;
+  declare relationships: Relationships | undefined;
+  // The search of the Relationships tab is never kept: it may hold an API key
+  declare query: string;
+  declare missingKey: boolean;
+  declare copiedKey: KeyRef | undefined;
+  declare roving: Partial<Record<Column, string>>;
+
+  /** Whether the Relationships tab asked the host for its data. */
+  private relationshipsRequested = false;
+  private copiedKeyTimer?: ReturnType<typeof setTimeout>;
 
   /** Hides the tooltip once a render removed its element. */
   private syncTooltip = () => {};
-
-  /** Whether a load has finished; Refresh shows only from then on. */
-  private loaded = false;
 
   /** The element to focus after the next render, as a selector. */
   private focusNext?: string;
@@ -98,6 +156,55 @@ class ApigeeDashboard extends LitElement {
     openDetails: row => {
       this.setView({ tab: 1, kind: row.kind, detail: row.name });
       send({ type: 'details', kind: row.kind, name: row.name });
+    },
+    // Shows the chain of the node, even where another one was pinned
+    openRelationships: node =>
+      this.setView({ tab: relationshipsIndex, node, pinned: '' }),
+    // The flow opens in the environment chosen at the top, if deployed there
+    openFlow: row => {
+      if (!this.snapshot) return;
+      send({
+        type: 'showFlow',
+        kind: row.kind,
+        name: row.name,
+        environment: this.effectiveView(this.snapshot).environment,
+      });
+    },
+  };
+
+  private readonly relationshipActions: RelationshipActions = {
+    select: node => this.setView({ node }),
+    setQuery: query => {
+      this.query = query;
+      this.missingKey = false;
+    },
+    findKey: key => send({ type: 'findKey', key }),
+    copyKey: (app, key) => send({ type: 'copyKey', app, key }),
+    resizeAttributes: attributeNameWidth =>
+      this.setView({ attributeNameWidth }),
+    rove: (column, node) => {
+      if (this.roving[column] !== node) {
+        this.roving = { ...this.roving, [column]: node };
+      }
+    },
+    openDetails: row => this.actions.openDetails(row),
+    // Pinning chooses the node too; releasing the pin keeps the choice, and
+    // the focus on it, or else on the node that was pinned
+    pin: node => {
+      if (!node) {
+        const kept = this.view.node || this.view.pinned;
+        if (kept) this.focusNext = `[data-id="${CSS.escape(kept)}"]`;
+      }
+      this.setView(node ? { pinned: node, node } : { pinned: '' });
+    },
+    showAll: () => {
+      this.query = '';
+      this.missingKey = false;
+      // Focus stays in the graph: on the chosen node, or else the pinned one
+      if (!this.view.node && this.view.pinned) {
+        this.focusNext = `[data-id="${CSS.escape(this.view.pinned)}"]`;
+      }
+      this.setView({ node: '', pinned: '' });
     },
   };
 
@@ -110,11 +217,21 @@ class ApigeeDashboard extends LitElement {
 
   /** Changes the view and keeps it for a reload of the webview. */
   private setView(patch: Partial<ViewState>): void {
+    // Moving to another tab moves the focus, even to the same details or node
+    const moved = patch.tab !== undefined && patch.tab !== this.view.tab;
     // Keyboard focus moves into the details, and back to the row they show
-    if (patch.detail !== undefined && patch.detail !== this.view.detail) {
+    if (
+      patch.detail !== undefined &&
+      (moved || patch.detail !== this.view.detail)
+    ) {
       this.focusNext = patch.detail
         ? '.back'
         : `[data-name="${CSS.escape(`${this.view.kind}/${this.view.detail}`)}"]`;
+    }
+    // A chosen node keeps the focus, and so does the last one when cleared
+    if (patch.node !== undefined && (moved || patch.node !== this.view.node)) {
+      const node = patch.node || this.view.node;
+      this.focusNext = `[data-id="${CSS.escape(node)}"]`;
     }
     this.view = { ...this.view, ...patch };
     vscode.setState(this.view);
@@ -123,6 +240,10 @@ class ApigeeDashboard extends LitElement {
   constructor() {
     super();
     this.snapshot = undefined;
+    this.relationships = undefined;
+    this.query = '';
+    this.missingKey = false;
+    this.roving = {};
     const saved = vscode.getState();
     this.view = {
       tab: 0,
@@ -136,31 +257,39 @@ class ApigeeDashboard extends LitElement {
       // Dashboards saved before filters took several states kept one or ''
       status: Array.isArray(saved?.status) ? saved.status : [],
       comparison: Array.isArray(saved?.comparison) ? saved.comparison : [],
+      node: typeof saved?.node === 'string' ? saved.node : '',
+      pinned: typeof saved?.pinned === 'string' ? saved.pinned : '',
     };
     window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
-      if (event.data?.type !== 'snapshot') return;
-      const snapshot = event.data.snapshot;
-      // The first snapshot arrives before loading starts, without data yet
-      this.loaded ||=
-        !snapshot.loading && Boolean(snapshot.overview || snapshot.problem);
-      this.snapshot = snapshot;
-    });
-    // A held-down key repeats clicks on buttons; one refresh is enough
-    this.addEventListener(
-      'keydown',
-      event => {
-        const target = event.composedPath()[0] as Element;
-        if (
-          event.repeat &&
-          (target.localName === 'vscode-button' ||
-            target.classList.contains('refresh'))
-        ) {
-          event.stopPropagation();
-          event.preventDefault();
+      const message = event.data;
+      if (message?.type === 'relationships') {
+        this.relationships = message.relationships;
+      } else if (message?.type === 'pin') {
+        // Pin or Unpin, chosen in the context menu of a node
+        this.relationshipActions.pin(message.node);
+      } else if (message?.type === 'keyOwner') {
+        // The app with the key; its details list the key
+        if (message.found) {
+          this.query = '';
+          this.setView({ node: `apps:${message.found.app}` });
+        } else {
+          this.missingKey = true;
         }
-      },
-      true,
-    );
+      } else if (message?.type === 'keyCopied') {
+        if (message.organization !== this.snapshot?.organization) return;
+        this.copiedKey = message.key;
+        clearTimeout(this.copiedKeyTimer);
+        this.copiedKeyTimer = setTimeout(() => {
+          this.copiedKey = undefined;
+        }, 900);
+      } else if (message?.type === 'snapshot') {
+        if (message.snapshot.organization !== this.snapshot?.organization) {
+          this.copiedKey = undefined;
+        }
+        this.snapshot = message.snapshot;
+      }
+    });
+    ignoreRepeats(this);
     send({ type: 'ready' });
   }
 
@@ -169,6 +298,29 @@ class ApigeeDashboard extends LitElement {
     this.syncTooltip = tooltips(this, () =>
       this.renderRoot.querySelector('.tooltip'),
     );
+    // VS Code builds the context menu from data-vscode-context of the element
+    // that the event targets, which outside the shadow root is this one: a
+    // node of the graph offers Pin and Unpin, anything else the usual menu.
+    // The pinned node is always drawn, with its pin, while its pin holds.
+    this.addEventListener('contextmenu', event => {
+      const node = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement && item.matches('.graph [data-id]'),
+        );
+      const id = node?.dataset.id;
+      if (id) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'node',
+          node: id,
+          nodePinned: Boolean(node.querySelector('.pin')),
+          preventDefaultContextMenuItems: true,
+        });
+      } else {
+        delete this.dataset.vscodeContext;
+      }
+    });
   }
 
   /**
@@ -177,12 +329,27 @@ class ApigeeDashboard extends LitElement {
    */
   protected override async updated(): Promise<void> {
     this.syncTooltip();
+    // The Relationships tab loads its data once it is first shown
+    if (
+      !this.relationshipsRequested &&
+      this.view.tab === relationshipsIndex &&
+      this.snapshot?.rows
+    ) {
+      this.relationshipsRequested = true;
+      send({ type: 'relationships' });
+    }
     if (this.focusNext) {
       const selector = this.focusNext;
       this.focusNext = undefined;
       // Nested tabs show their panels only after updates of their own
       await new Promise(requestAnimationFrame);
-      this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
+      // A node outside a pinned chain is not drawn, so its details take the
+      // focus; a graph that is still loading has no nodes yet, so its tab
+      (
+        this.renderRoot.querySelector<HTMLElement>(selector) ??
+        this.renderRoot.querySelector<HTMLElement>('.side-head h3') ??
+        this.renderRoot.querySelector<HTMLElement>('vscode-tab-header[active]')
+      )?.focus();
     }
     if (!refocus) return;
     const refresh = this.renderRoot.querySelector<HTMLElement>('.refresh');
@@ -220,33 +387,6 @@ class ApigeeDashboard extends LitElement {
             snapshot?.trusted && snapshot.organizations.length
               ? html`
                   <div class="field">
-                    <vscode-label for="organization">
-                      <span class="field-label">Organization</span>
-                    </vscode-label>
-                    <vscode-single-select
-                      id="organization"
-                      @change=${(event: Event) => {
-                        // Details belong to the organization they came from
-                        this.view = { ...this.view, detail: '' };
-                        vscode.setState(this.view);
-                        send({
-                          type: 'organization',
-                          name: (event.target as VscodeSingleSelect).value,
-                        });
-                      }}
-                    >
-                      ${snapshot.organizations.map(
-                        name => html`
-                          <vscode-option
-                            value=${name}
-                            ?selected=${name === snapshot.organization}
-                            >${name}</vscode-option
-                          >
-                        `,
-                      )}
-                    </vscode-single-select>
-                  </div>
-                  <div class="field">
                     <vscode-label for="environment">
                       <span class="field-label">Environment</span>
                     </vscode-label>
@@ -274,6 +414,7 @@ class ApigeeDashboard extends LitElement {
           }
         </div>
         <div class="session">
+          ${this.organizationContext(snapshot)}
           ${
             snapshot?.account
               ? html`<span
@@ -287,7 +428,7 @@ class ApigeeDashboard extends LitElement {
               : nothing
           }
           ${
-            snapshot?.trusted && snapshot.requested && this.loaded
+            snapshot?.trusted && snapshot.requested
               ? html`
                   <button
                     class="icon-button refresh"
@@ -308,6 +449,48 @@ class ApigeeDashboard extends LitElement {
     `;
   }
 
+  private organizationContext(snapshot?: Snapshot) {
+    if (!snapshot?.trusted || !snapshot.organizations.length) return nothing;
+    const organization = snapshot.organization ?? snapshot.organizations[0];
+    return html`<span
+      class="organization-context"
+      data-tooltip=${`Organization: ${organization}`}
+    >
+      <vscode-icon
+        name="organization"
+        size="14"
+        aria-hidden="true"
+      ></vscode-icon>
+      ${
+        snapshot.organizations.length === 1
+          ? html`<span class="organization-name"
+              ><span class="sr-only">Organization: </span>${organization}</span
+            >`
+          : html`<select
+              class="organization-name"
+              aria-label="Organization"
+              @change=${(event: Event) => {
+                // Details belong to the organization they came from.
+                this.view = { ...this.view, detail: '', node: '', pinned: '' };
+                vscode.setState(this.view);
+                this.query = '';
+                send({
+                  type: 'organization',
+                  name: (event.currentTarget as HTMLSelectElement).value,
+                });
+              }}
+            >
+              ${snapshot.organizations.map(
+                name =>
+                  html`<option value=${name} .selected=${name === organization}>
+                    ${name}
+                  </option>`,
+              )}
+            </select>`
+      }
+    </span>`;
+  }
+
   private body(snapshot: Snapshot) {
     if (!snapshot.trusted) {
       return html`
@@ -322,23 +505,17 @@ class ApigeeDashboard extends LitElement {
         </div>
       `;
     }
-    if (!snapshot.requested) {
-      return html`
-        <div class="messages">
-          ${notice(
-            'info',
-            'info',
-            'Not loaded yet',
-            'The dashboard reads from the Apigee API only when you ask for it.',
-            button('Load data', { type: 'refresh' }),
-          )}
-        </div>
-      `;
-    }
     const { overview: organization, rows } = snapshot;
+    // The notes of the Relationships tab show while it is open
+    const relationshipNotes =
+      this.view.tab === relationshipsIndex &&
+      this.relationships &&
+      this.relationships.organization === snapshot.organization
+        ? this.relationships.notes
+        : [];
     const messages = [
       snapshot.problem ? problemNotice(snapshot.problem) : undefined,
-      ...(snapshot.notes ?? [])
+      ...[...(snapshot.notes ?? []), ...relationshipNotes]
         .filter(note => !this.view.dismissed.includes(note.text))
         .map(note =>
           notice(
@@ -379,8 +556,33 @@ class ApigeeDashboard extends LitElement {
         <vscode-tab-header slot="header">
           <span class="tab-label">Deployments</span>
         </vscode-tab-header>
+        <vscode-tab-header slot="header">
+          <span class="tab-label">Relationships</span>
+        </vscode-tab-header>
         <vscode-tab-panel>${overview(snapshot, this.actions)}</vscode-tab-panel>
         <vscode-tab-panel>${this.deploymentsTab(snapshot)}</vscode-tab-panel>
+        <vscode-tab-panel>
+          ${
+            // Tabs render every panel; this one only renders while shown
+            this.view.tab === relationshipsIndex
+              ? relationshipsTab(
+                  snapshot,
+                  this.relationships,
+                  {
+                    environment: this.effectiveView(snapshot).environment,
+                    node: this.view.node,
+                    pinned: this.view.pinned,
+                    query: this.query,
+                    missingKey: this.missingKey,
+                    copiedKey: this.copiedKey,
+                    roving: this.roving,
+                    attributeNameWidth: this.view.attributeNameWidth,
+                  },
+                  this.relationshipActions,
+                )
+              : nothing
+          }
+        </vscode-tab-panel>
       </vscode-tabs>
     `;
   }
@@ -394,6 +596,481 @@ class ApigeeDashboard extends LitElement {
     return row
       ? details(snapshot, row, this.actions)
       : deployments(snapshot, view, this.actions);
+  }
+}
+
+/**
+ * Back or Forward in the flow view: to the bundle shown before or after,
+ * disabled where there is none.
+ */
+function travelButton(
+  way: 'back' | 'forward',
+  icon: string,
+  label: string,
+  to: string | undefined,
+) {
+  const name = to ? `${label} to ${to}` : label;
+  return html`<button
+    class="icon-button"
+    data-tooltip=${name}
+    aria-label=${name}
+    ?disabled=${!to}
+    @click=${() => send({ type: way === 'back' ? 'flowBack' : 'flowForward' })}
+  >
+    <vscode-icon name=${icon}></vscode-icon>
+  </button>`;
+}
+
+/** The flow view of one bundle, in a tab of the editor. */
+class ApigeeFlow extends LitElement {
+  static override properties = {
+    flow: { state: true },
+    roving: { state: true },
+    collapsed: { state: true },
+    selected: { state: true },
+    announcement: { state: true },
+  };
+
+  static override styles = styles;
+
+  declare flow: FlowView | undefined;
+  /** The focused row of each list and station of each map, its tab stop. */
+  declare roving: Record<string, string>;
+  /** The parts that the user collapsed; everything else shows expanded. */
+  declare collapsed: ReadonlySet<string>;
+  /** The row whose file was opened last, which stays marked. */
+  declare selected: string;
+  /** What screen readers hear when the source changes. */
+  declare announcement: string;
+
+  /** Hides the tooltip once a render removed its element. */
+  private syncTooltip = () => {};
+
+  /** The item to focus again when a rebuild replaced the focused one. */
+  private focusKey?: string;
+
+  /** Whether environments have loaded once; Refresh shows from then on. */
+  private loaded = false;
+
+  /** What is collapsed in the bundles shown before, by kind and name. */
+  private readonly folds = new Map<string, ReadonlySet<string>>();
+
+  /** The station that the map asked to show, once it is drawn. */
+  private goTo?: string;
+
+  /** Whether marking the station in sight waits for the next frame. */
+  private spyQueued = false;
+
+  /**
+   * The station chosen on the map, which stays marked until the user scrolls
+   * or types, also when the list ends before it reaches the top.
+   */
+  private spyHold?: string;
+
+  private readonly actions: FlowActions = {
+    open: (at, hook, row) => {
+      if (this.flow) {
+        this.selected = row;
+        send({ type: 'flowOpen', version: this.flow.version, at, hook });
+      }
+    },
+    toggle: key => {
+      const next = new Set(this.collapsed);
+      if (!next.delete(key)) next.add(key);
+      this.collapsed = next;
+    },
+    route: (endpoint, route) => {
+      if (this.flow) {
+        send({
+          type: 'flowRoute',
+          version: this.flow.version,
+          endpoint,
+          route,
+        });
+      }
+    },
+    rove: (group, key) => {
+      if (this.roving[group] !== key) {
+        this.roving = { ...this.roving, [group]: key };
+      }
+    },
+    go: (station, band) => {
+      // The station opens with all its parts, and so does its band
+      this.collapsed = new Set(
+        [...this.collapsed].filter(
+          key =>
+            key !== band &&
+            key !== station &&
+            !key.startsWith(`${station}/`) &&
+            !key.startsWith(`${station}#`),
+        ),
+      );
+      this.goTo = station;
+      this.spyHold = station;
+    },
+  };
+
+  constructor() {
+    super();
+    this.flow = undefined;
+    this.roving = {};
+    this.collapsed = new Set();
+    this.selected = '';
+    this.announcement = '';
+    // The map marks the station whose part of the list is in sight
+    const queue = () => this.queueSpy();
+    window.addEventListener('scroll', queue, { passive: true });
+    // The map's connections follow its layout, which changes with the width
+    // and once the icon font has loaded
+    const redraw = () => {
+      drawLinks(this.renderRoot);
+      queue();
+    };
+    window.addEventListener('resize', redraw);
+    void document.fonts?.ready.then(redraw);
+    const release = () => {
+      if (!this.spyHold) return;
+      this.spyHold = undefined;
+      this.queueSpy();
+    };
+    for (const type of ['wheel', 'touchstart', 'mousedown', 'keydown']) {
+      window.addEventListener(type, release, { capture: true, passive: true });
+    }
+    window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
+      if (event.data?.type !== 'flow') return;
+      const flow = event.data.flow;
+      const focused = this.shadowRoot?.activeElement as HTMLElement | null;
+      this.focusKey = focused?.dataset.key;
+      // Screen readers hear which source shows, and how far it differs
+      const before = this.flow;
+      if (
+        before &&
+        (before.source !== flow.source || before.name !== flow.name)
+      ) {
+        const label = flow.sources.find(item => item.id === flow.source);
+        this.announcement = [
+          `Showing ${flow.name}, ${label?.label ?? 'Workspace'}.`,
+          flow.changes
+            ? `${flow.changes} ${flow.changes === 1 ? 'file differs' : 'files differ'} from the workspace.`
+            : '',
+          ...flow.notes
+            .filter(note => note.tone === 'warning')
+            .map(note => note.text),
+        ]
+          .filter(Boolean)
+          .join(' ');
+      }
+      // Each bundle keeps what is collapsed, also when Back returns to it
+      if (before && (before.kind !== flow.kind || before.name !== flow.name)) {
+        this.folds.set(`${before.kind}/${before.name}`, this.collapsed);
+        this.collapsed =
+          this.folds.get(`${flow.kind}/${flow.name}`) ?? new Set();
+        this.selected = '';
+      }
+      this.loaded ||= ['ready', 'undeployed', 'problem'].includes(
+        flow.environments,
+      );
+      this.flow = flow;
+    });
+    ignoreRepeats(this);
+    send({ type: 'ready' });
+  }
+
+  protected override firstUpdated(): void {
+    this.syncTooltip = tooltips(this, () =>
+      this.renderRoot.querySelector('.tooltip'),
+    );
+  }
+
+  /**
+   * Keeps the focus on the same item when a rebuild replaced it, or else on
+   * an item of the flow; a button that started loading hands it on.
+   */
+  protected override updated(): void {
+    this.syncTooltip();
+    const key = this.focusKey;
+    this.focusKey = undefined;
+    if (key && !this.shadowRoot?.activeElement) {
+      (
+        this.renderRoot.querySelector<HTMLElement>(
+          `[data-key="${CSS.escape(key)}"]`,
+        ) ??
+        this.renderRoot.querySelector<HTMLElement>('[data-key][tabindex="0"]')
+      )?.focus();
+    }
+    if (refocus && !this.shadowRoot?.activeElement) {
+      const next =
+        this.renderRoot.querySelector<HTMLElement>('.refresh') ??
+        this.renderRoot.querySelector<HTMLElement>('#source');
+      if (next) {
+        refocus = false;
+        next.focus();
+      }
+    }
+    // A station chosen on the map comes into sight below the map, focused
+    const station = this.goTo;
+    this.goTo = undefined;
+    const row =
+      station &&
+      this.renderRoot.querySelector<HTMLElement>(
+        `[data-key="${CSS.escape(station)}"]`,
+      );
+    if (row) {
+      const map = row
+        .closest('.flow-map')
+        ?.querySelector<HTMLElement>('.overview');
+      const top =
+        row.getBoundingClientRect().top +
+        window.scrollY -
+        (map?.offsetHeight ?? 0) -
+        8;
+      // At once, as VS Code reveals: a smooth scroll can be cut short
+      window.scrollTo({ top, behavior: 'auto' });
+      row.focus({ preventScroll: true });
+    }
+    drawLinks(this.renderRoot);
+    this.spy();
+  }
+
+  private queueSpy(): void {
+    if (this.spyQueued) return;
+    this.spyQueued = true;
+    requestAnimationFrame(() => {
+      this.spyQueued = false;
+      this.spy();
+    });
+  }
+
+  /** Marks on each map the station whose part of the list is at its top. */
+  private spy(): void {
+    const sections = [
+      ...this.renderRoot.querySelectorAll<HTMLElement>('.flow-map'),
+    ];
+    // At the end of the page, the last part cannot reach the top: it counts
+    const page = document.documentElement;
+    const atEnd =
+      window.scrollY > 0 &&
+      window.scrollY + window.innerHeight >= page.scrollHeight - 2;
+    for (const section of sections) {
+      const map = section.querySelector<HTMLElement>('.overview');
+      if (!map) continue;
+      const limit = map.getBoundingClientRect().bottom + 8;
+      const stations = [
+        ...section.querySelectorAll<HTMLElement>('[data-station]'),
+      ];
+      let current = stations.find(row => row.dataset.station === this.spyHold)
+        ?.dataset.station;
+      if (!current && atEnd && section === sections.at(-1)) {
+        current = stations.at(-1)?.dataset.station;
+      }
+      for (const row of current ? [] : stations) {
+        if (current && row.getBoundingClientRect().top > limit) break;
+        current = row.dataset.station;
+      }
+      for (const chip of map.querySelectorAll<HTMLElement>('[data-go]')) {
+        const also = chip.dataset.also?.split(' ') ?? [];
+        if (chip.dataset.go === current || also.includes(current ?? '')) {
+          chip.setAttribute('aria-current', 'location');
+        } else {
+          chip.removeAttribute('aria-current');
+        }
+      }
+    }
+  }
+
+  /** Collapse All folds the stations, so the list shows them; Expand All everything. */
+  private foldButton(flow: FlowView) {
+    const keys = stationKeys(flow);
+    if (!keys.length) return nothing;
+    const folded = keys.every(key => this.collapsed.has(key));
+    const label = folded ? 'Expand All' : 'Collapse All';
+    return html`<button
+      class="icon-button fold"
+      data-tooltip=${label}
+      aria-label=${label}
+      @click=${() => {
+        this.collapsed = folded
+          ? new Set()
+          : new Set([...this.collapsed, ...keys]);
+      }}
+    >
+      <vscode-icon name=${folded ? 'expand-all' : 'collapse-all'}></vscode-icon>
+    </button>`;
+  }
+
+  override render() {
+    const flow = this.flow;
+    if (!flow) {
+      return html`${progress('Reading the bundle…')}
+        <div class="tooltip" aria-hidden="true" hidden></div>`;
+    }
+    return html`
+      <header class="topbar">
+        <div class="brand flow-brand">
+          <div class="history">
+            ${travelButton('back', 'arrow-left', 'Back', flow.back)}
+            ${travelButton('forward', 'arrow-right', 'Forward', flow.forward)}
+          </div>
+          <h1>${flow.name}</h1>
+          ${flowSubtitle(flow)}
+        </div>
+        <div class="session">
+          ${this.foldButton(flow)}
+          ${
+            this.loaded
+              ? html`<button
+                  class="icon-button refresh"
+                  data-tooltip=${flow.loading ? 'Refreshing…' : 'Refresh'}
+                  aria-label=${flow.loading ? 'Refreshing…' : 'Refresh'}
+                  @click=${() => send({ type: 'refresh' })}
+                >
+                  <vscode-icon
+                    name="refresh"
+                    ?spin=${flow.loading && !reducedMotion()}
+                  ></vscode-icon>
+                </button>`
+              : nothing
+          }
+        </div>
+        <div class="context">${this.source(flow)}</div>
+      </header>
+      ${
+        flow.problem || flow.notes.length
+          ? html`<div class="messages">
+              ${flow.problem ? problemNotice(flow.problem) : nothing}
+              ${flow.notes.map(note =>
+                notice(
+                  note.tone,
+                  note.tone === 'warning' ? signs.warning.icon : 'info',
+                  '',
+                  note.text,
+                ),
+              )}
+            </div>`
+          : nothing
+      }
+      <div class="sr-only" role="status">${this.announcement}</div>
+      ${flowMaps(
+        flow,
+        {
+          roving: this.roving,
+          collapsed: this.collapsed,
+          selected: this.selected,
+        },
+        this.actions,
+      )}
+      <div class="tooltip" aria-hidden="true" hidden></div>
+    `;
+  }
+
+  /**
+   * The source of the flow: the workspace or an environment, with the
+   * deployment's status and its difference from the workspace, or what keeps
+   * environments from showing.
+   */
+  private source(flow: FlowView) {
+    const status = flow.cell && statusOf(flow.cell);
+    const deployment =
+      status && status !== 'unknown' ? statuses[status] : undefined;
+    const changes = flow.changes;
+    const differ = `${changes} ${changes === 1 ? 'file differs' : 'files differ'} from the workspace`;
+    return html`
+      ${
+        flow.sources.length
+          ? html`<div class="field">
+              <vscode-label for="source">
+                <span class="field-label">Source</span>
+              </vscode-label>
+              <div class="source">
+                ${keyed(
+                  flow.sources.map(item => item.label).join('\n'),
+                  html`<vscode-single-select
+                    id="source"
+                    @change=${(event: Event) => {
+                      const index = Number(
+                        (event.target as VscodeSingleSelect).value,
+                      );
+                      const chosen = flow.sources[index];
+                      if (chosen)
+                        send({ type: 'flowSource', source: chosen.id });
+                    }}
+                  >
+                    ${flow.sources.map(
+                      (item, index) =>
+                        html`<vscode-option
+                          value=${String(index)}
+                          ?selected=${item.id === flow.source}
+                          >${item.label}</vscode-option
+                        >`,
+                    )}
+                  </vscode-single-select>`,
+                )}
+                ${
+                  deployment
+                    ? html`<span class="sign" data-tooltip=${deployment.label}
+                        >${statusIcon(deployment)}<span class="sr-only"
+                          >${deployment.label}</span
+                        ></span
+                      >`
+                    : nothing
+                }
+                ${
+                  changes === undefined
+                    ? nothing
+                    : changes
+                      ? html`<button
+                          class="icon-button"
+                          data-tooltip=${`${differ}\nClick to compare`}
+                          aria-label=${`${differ}. Compare`}
+                          @click=${() =>
+                            send({
+                              type: 'compare',
+                              kind: flow.kind,
+                              name: flow.name,
+                              environment: flow.source,
+                            })}
+                        >
+                          ${statusIcon(signs.differs)}
+                        </button>`
+                      : html`<span
+                          class="sign"
+                          data-tooltip=${comparisons.matches.tooltip ?? ''}
+                          >${statusIcon(comparisons.matches)}<span
+                            class="sr-only"
+                            >${comparisons.matches.tooltip}</span
+                          ></span
+                        >`
+                }
+              </div>
+            </div>`
+          : nothing
+      }
+      ${
+        {
+          ready: nothing,
+          problem: nothing,
+          unloaded: html`<button
+            class="link load"
+            @click=${() => {
+              refocus = true;
+              send({ type: 'refresh' });
+            }}
+          >
+            Load Environments
+          </button>`,
+          loading: progress('Loading environments…'),
+          untrusted: html`<p class="muted">
+            Trust this workspace to view deployed flows.
+            <button class="link" @click=${() => send({ type: 'trust' })}>
+              Manage Workspace Trust
+            </button>
+          </p>`,
+          undeployed: html`<p class="muted">
+            Not deployed in ${flow.organization}
+          </p>`,
+        }[flow.environments]
+      }
+    `;
   }
 }
 
@@ -441,7 +1118,7 @@ function problemNotice(problem: Problem) {
       ${pathSetting} ${retry}
     `,
     gcloudFailed: html`${pathSetting} ${retry}`,
-    signedOut: html`${button('Sign in with gcloud', { type: 'signIn' })}${retry}`,
+    signedOut: html`${button('Sign in with GCloud', { type: 'signIn' })}${retry}`,
     noOrganization: retry,
     api: retry,
   }[problem.reason];
@@ -472,3 +1149,4 @@ function progress(text: string) {
 }
 
 customElements.define('apigee-dashboard', ApigeeDashboard);
+customElements.define('apigee-flow', ApigeeFlow);

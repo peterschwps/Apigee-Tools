@@ -41,6 +41,10 @@ export type Actions = {
   setView(patch: Partial<DeploymentView>): void;
   /** Shows the details of a row and loads what they still miss. */
   openDetails(row: Row): void;
+  /** Shows the relationships of a node, such as `apis:orders-v1`. */
+  openRelationships(node: string): void;
+  /** Shows the flow of a row in a panel beside the dashboard. */
+  openFlow(row: Row): void;
 };
 
 /**
@@ -117,7 +121,7 @@ export const comparisons: Readonly<Record<ComparisonKey, StatusInfo>> = {
 };
 
 // Unknown states while a load may still bring them
-const checking: StatusInfo = { label: 'Checking…', ...signs.loading };
+export const checking: StatusInfo = { label: 'Checking…', ...signs.loading };
 const comparing: StatusInfo = { ...checking, label: 'Comparing…' };
 
 /** What Apigee's route conflicts mean; its own messages follow. */
@@ -548,7 +552,7 @@ function table(
                     <td class="empty" colspan="4">
                       ${
                         snapshot.rows.some(row => row.kind === kind)
-                          ? 'None match the filters.'
+                          ? 'No results match the current filters.'
                           : 'None in this organization yet.'
                       }
                     </td>
