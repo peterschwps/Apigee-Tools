@@ -315,9 +315,10 @@ export type HostMessage =
   | { type: 'flow'; flow: FlowView };
 
 export type WebviewMessage =
-  | { type: 'ready' }
+  | { type: 'ready'; environment?: string }
   | { type: 'refresh' }
   | { type: 'organization'; name: string }
+  | { type: 'environment'; organization: string; name: string }
   | { type: 'compare'; kind: Kind; name: string; environment: string }
   | { type: 'details'; kind: Kind; name: string }
   // The Relationships tab was opened and needs its data
