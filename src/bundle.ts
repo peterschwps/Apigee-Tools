@@ -211,7 +211,7 @@ async function flowReferenceIssues(
 }
 
 /** Collects static `Step/Name` and `RouteRule/TargetEndpoint` references. */
-function collectReferences(root: XmlNode): {
+export function collectReferences(root: XmlNode): {
   steps: XmlText[];
   targets: XmlText[];
 } {
