@@ -7,9 +7,11 @@ import * as vscode from 'vscode';
 import { ApigeeError, type ApigeeClient, type KeyValueEntry } from './apigee';
 import {
   entryNameError,
+  exportFile,
   formatValue,
   inspectValue,
   mapNameError,
+  parseImport,
   policyUse,
   valueFormat,
 } from './kvm';
@@ -798,6 +800,180 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     vscode.window.setStatusBarMessage(`Copied ${key} to ${environment}`, 5000);
   }
 
+  /** Writes a map to a file, after a warning when it holds secrets. */
+  async function exportMap(map: KvmMap): Promise<void> {
+    if (!state) return;
+    const { organization } = state;
+    let entries: KeyValueEntry[];
+    let masked: boolean;
+    try {
+      const client = await host.client();
+      const [details, list] = await Promise.all([
+        client
+          .keyValueMap(organization, map.scope, map.name)
+          .catch(() => undefined),
+        client.keyValueEntries(organization, map.scope, map.name),
+      ]);
+      entries = list;
+      masked =
+        Boolean(details?.maskedValues) ||
+        (list.length > 0 && list.every(entry => maskedValue(entry.value)));
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `Could not read ${map.name}: ${errorText(error)}`,
+      );
+      return;
+    }
+    if (masked) {
+      void vscode.window.showErrorMessage(
+        `${map.name} masks its values, so they cannot be exported.`,
+      );
+      return;
+    }
+    const secrets = entries.filter(
+      entry => inspectValue(entry.name, entry.value).secret,
+    ).length;
+    if (
+      secrets &&
+      !(await confirm(
+        `Export ${map.name} with ${secrets} secret ${secrets === 1 ? 'value' : 'values'}?`,
+        'The file holds every value in plain text.',
+        'Export',
+      ))
+    ) {
+      return;
+    }
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const target = await vscode.window.showSaveDialog({
+      title: `Export ${map.name}`,
+      defaultUri: folder && vscode.Uri.joinPath(folder, `${map.name}.json`),
+      filters: { JSON: ['json'] },
+    });
+    if (!target) return;
+    await vscode.workspace.fs.writeFile(
+      target,
+      Buffer.from(exportFile(entries), 'utf8'),
+    );
+    vscode.window.setStatusBarMessage(
+      `Exported ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'} of ${map.name}`,
+      5000,
+    );
+  }
+
+  /**
+   * Imports a file into a map: the user picks among the new and changed
+   * entries, which are then written one by one.
+   */
+  async function importMap(map: KvmMap): Promise<void> {
+    if (!state) return;
+    const { organization } = state;
+    const [file] =
+      (await vscode.window.showOpenDialog({
+        title: `Import into ${map.name}`,
+        canSelectMany: false,
+        filters: { JSON: ['json'] },
+      })) ?? [];
+    if (!file) return;
+    const parsed = parseImport(
+      Buffer.from(await vscode.workspace.fs.readFile(file)).toString('utf8'),
+    );
+    if ('error' in parsed) {
+      void vscode.window.showErrorMessage(
+        `Cannot import ${path.basename(file.fsPath)}: ${parsed.error}`,
+      );
+      return;
+    }
+    let client: ApigeeClient;
+    let current: Map<string, string>;
+    try {
+      client = await host.client();
+      current = new Map(
+        (await client.keyValueEntries(organization, map.scope, map.name)).map(
+          entry => [entry.name, entry.value],
+        ),
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `Could not read ${map.name}: ${errorText(error)}`,
+      );
+      return;
+    }
+    // Masked values cannot be compared, so every entry may replace one
+    const masked = Boolean(map.masked);
+    const changes = parsed.entries.filter(
+      entry => masked || current.get(entry.name) !== entry.value,
+    );
+    if (!changes.length) {
+      void vscode.window.showInformationMessage(
+        `${map.name} already holds every entry of ${path.basename(file.fsPath)}.`,
+      );
+      return;
+    }
+    const picks = await vscode.window.showQuickPick(
+      changes.map(entry => ({
+        label: entry.name,
+        description: !current.has(entry.name)
+          ? 'New'
+          : masked
+            ? 'Replaces a masked value'
+            : 'Changed',
+        picked: true,
+        entry,
+      })),
+      {
+        title: `Import into ${map.name}`,
+        placeHolder: 'The entries to write to Apigee',
+        canPickMany: true,
+      },
+    );
+    if (!picks?.length) return;
+    const note = protectedNote(map.scope);
+    if (
+      note &&
+      !(await confirm(
+        `Import ${picks.length} ${picks.length === 1 ? 'entry' : 'entries'} into ${map.name}?`,
+        note,
+        'Import',
+      ))
+    ) {
+      return;
+    }
+    const failed: string[] = [];
+    for (const { entry } of picks) {
+      try {
+        if (current.has(entry.name)) {
+          await client.updateKeyValueEntry(
+            organization,
+            map.scope,
+            map.name,
+            entry,
+          );
+        } else {
+          await client.createKeyValueEntry(
+            organization,
+            map.scope,
+            map.name,
+            entry,
+          );
+        }
+        if (state?.organization === organization) {
+          changed(map.id, entry.name, entry.value);
+        }
+      } catch (error) {
+        failed.push(`${entry.name}: ${errorText(error)}`);
+      }
+    }
+    const written = picks.length - failed.length;
+    const summary = `Imported ${written} ${written === 1 ? 'entry' : 'entries'} into ${map.name}.`;
+    if (failed.length) {
+      void vscode.window.showErrorMessage(
+        `${summary} ${failed.length} failed: ${failed.join('; ')}`,
+      );
+    } else {
+      void vscode.window.showInformationMessage(summary);
+    }
+  }
+
   // Saved and deleted entries show at once, also in a comparison
   host.files.onDidChange(({ ref, value }) => {
     if (!state || state.organization !== ref.organization) return;
@@ -870,6 +1046,12 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       const map = mapOf(message.map);
       if (!map) return;
       switch (message.type) {
+        case 'kvmExport':
+          await exportMap(map);
+          break;
+        case 'kvmImport':
+          await importMap(map);
+          break;
         case 'kvmCompare':
           await compare(
             map,

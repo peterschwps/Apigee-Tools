@@ -482,7 +482,10 @@ export type WebviewMessage =
       /** To the compared environment, or from it. */
       to: 'there' | 'here';
     }
-  | { type: 'kvmOpenPolicy'; organization: string; path: string };
+  | { type: 'kvmOpenPolicy'; organization: string; path: string }
+  // A map to a file as apigeecli writes it, and such a file into a map
+  | { type: 'kvmExport'; organization: string; map: string }
+  | { type: 'kvmImport'; organization: string; map: string };
 
 /**
  * Names an endpoint by its kind and its name; an endpoint named default, as

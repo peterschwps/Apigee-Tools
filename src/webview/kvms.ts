@@ -402,6 +402,12 @@ function mapPane(
                 </button>`
               : nothing
           }
+          ${iconButton('desktop-download', 'Export to a File', () =>
+            actions.send({ type: 'kvmExport', organization, map: map.id }),
+          )}
+          ${iconButton('cloud-upload', 'Import from a File', () =>
+            actions.send({ type: 'kvmImport', organization, map: map.id }),
+          )}
           ${iconButton('trash', 'Delete Map', () =>
             actions.send({ type: 'kvmDeleteMap', organization, map: map.id }),
           )}

@@ -12,6 +12,8 @@ import {
   mapNameError,
   normalizeValue,
   describeValue,
+  exportFile,
+  parseImport,
   pemInfo,
   policyUse,
   repairPem,
@@ -431,4 +433,46 @@ test('hovers describe certificates, tokens, and key sets', () => {
     '**JWKS** with 1 key\n\n- a, RSA, RS256, sig',
   );
   assert.equal(describeValue('{"a":1}'), undefined);
+});
+
+test('exports read back as imports, as apigeecli writes them', () => {
+  const file = exportFile([
+    { name: 'b', value: '{"x":1}' },
+    { name: 'a', value: 'true' },
+  ]);
+  assert.equal(
+    file,
+    '{\n  "keyValueEntries": [\n    {\n      "name": "a",\n      "value": "true"\n    },\n    {\n      "name": "b",\n      "value": "{\\"x\\":1}"\n    }\n  ]\n}\n',
+  );
+  assert.deepEqual(parseImport(file), {
+    entries: [
+      { name: 'a', value: 'true' },
+      { name: 'b', value: '{"x":1}' },
+    ],
+  });
+  assert.deepEqual(parseImport('[{"name":"c","value":"1"}]'), {
+    entries: [{ name: 'c', value: '1' }],
+  });
+});
+
+test('imports refuse what Apigee cannot keep', () => {
+  assert.deepEqual(parseImport('{'), { error: 'The file is not JSON.' });
+  assert.deepEqual(parseImport('{"entries":[]}'), {
+    error:
+      'Expected {"keyValueEntries": [...]}, as apigeecli exports it, or a list of entries.',
+  });
+  assert.deepEqual(parseImport('[{"name":"a","value":1}]'), {
+    error: 'Entry 1 needs a name and a value, both as text.',
+  });
+  assert.deepEqual(parseImport('[{"name":"a/b","value":"1"}]'), {
+    error: 'Entry 1 has no name Apigee can read back.',
+  });
+  assert.deepEqual(
+    parseImport('[{"name":"a","value":"1"},{"name":"a","value":"2"}]'),
+    { error: 'a appears twice.' },
+  );
+  assert.deepEqual(
+    parseImport(JSON.stringify([{ name: 'big', value: 'x'.repeat(10241) }])),
+    { error: 'The value of big has more than 10 KB.' },
+  );
 });

@@ -873,3 +873,59 @@ export function policyUse(xml: string): PolicyUse | undefined {
     ...(expiry !== undefined && { expiry }),
   };
 }
+
+/** An entry as apigeecli exports it. */
+type FileEntry = { name: string; value: string };
+
+/** Writes entries as apigeecli exports them, sorted by name. */
+export function exportFile(entries: readonly FileEntry[]): string {
+  const sorted = [...entries]
+    .map(({ name, value }) => ({ name, value }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return `${JSON.stringify({ keyValueEntries: sorted }, null, 2)}\n`;
+}
+
+/**
+ * Reads a file to import: `{"keyValueEntries": [...]}` as apigeecli exports
+ * it, or a list of `{"name", "value"}`. Names that Apigee cannot read back,
+ * duplicates, and values above 10 KB are refused.
+ */
+export function parseImport(
+  text: string,
+): { entries: FileEntry[] } | { error: string } {
+  let data: unknown;
+  try {
+    data = JSON.parse(text.replace(/^﻿/, ''));
+  } catch {
+    return { error: 'The file is not JSON.' };
+  }
+  const list = Array.isArray(data)
+    ? data
+    : (data as { keyValueEntries?: unknown } | null)?.keyValueEntries;
+  if (!Array.isArray(list)) {
+    return {
+      error:
+        'Expected {"keyValueEntries": [...]}, as apigeecli exports it, or a list of entries.',
+    };
+  }
+  const entries: FileEntry[] = [];
+  const names = new Set<string>();
+  for (const [index, item] of list.entries()) {
+    const { name, value } = (item ?? {}) as Partial<Record<string, unknown>>;
+    if (typeof name !== 'string' || typeof value !== 'string') {
+      return {
+        error: `Entry ${index + 1} needs a name and a value, both as text.`,
+      };
+    }
+    if (!name || name.includes('/')) {
+      return { error: `Entry ${index + 1} has no name Apigee can read back.` };
+    }
+    if (names.has(name)) return { error: `${name} appears twice.` };
+    if (Buffer.byteLength(value, 'utf8') > maxValueBytes) {
+      return { error: `The value of ${name} has more than 10 KB.` };
+    }
+    names.add(name);
+    entries.push({ name, value });
+  }
+  return { entries };
+}
