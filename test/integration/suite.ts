@@ -431,6 +431,88 @@ const tests: [string, () => Promise<void>][] = [
       }
     },
   ],
+  [
+    'a key value map entry opens as JSON and saves in compact form',
+    async () => {
+      // The dashboard test before started the session through the fake gcloud
+      if (process.platform === 'win32') {
+        console.log('  skipped on Windows: the fake gcloud is a shell script');
+        return;
+      }
+      const entryPath =
+        '/v1/organizations/acme/environments/dev/keyvaluemaps/settings/entries/checkout.config';
+      let stored = '{"limits":{"maxItems":50}}';
+      const writes: unknown[] = [];
+      const original = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (new URL(String(input)).pathname !== entryPath) {
+          return new Response('{}', { status: 404 });
+        }
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as { value: string };
+          writes.push(body);
+          stored = body.value;
+        }
+        return new Response(
+          JSON.stringify({ name: 'checkout.config', value: stored }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      };
+      try {
+        const uri = vscode.Uri.parse(
+          'apigee-kvm:/acme/environments/dev/settings/checkout.config',
+        );
+        await vscode.window.showTextDocument(
+          await vscode.workspace.openTextDocument(uri),
+        );
+        await waitFor('the JSON language', () =>
+          vscode.workspace.textDocuments.some(
+            item =>
+              item.uri.toString() === uri.toString() &&
+              item.languageId === 'json',
+          ),
+        );
+        const editor = await waitFor('the editor', () =>
+          vscode.window.visibleTextEditors.find(
+            item => item.document.uri.toString() === uri.toString(),
+          ),
+        );
+        assert.equal(editor.document.getText(), stored);
+
+        // Formatted for reading, changed, and saved without the whitespace
+        await vscode.commands.executeCommand('apigeeTools.formatValue', uri);
+        const formatted = editor.document.getText();
+        assert.match(formatted, /^\{\n\s+"limits": \{\n/);
+        const at = formatted.indexOf('50');
+        await editor.edit(edit =>
+          edit.replace(
+            new vscode.Range(
+              editor.document.positionAt(at),
+              editor.document.positionAt(at + 2),
+            ),
+            '60',
+          ),
+        );
+        assert.ok(await editor.document.save());
+        assert.deepEqual(writes, [
+          { name: 'checkout.config', value: '{"limits":{"maxItems":60}}' },
+        ]);
+
+        // Broken JSON is not saved
+        const text = editor.document.getText();
+        await editor.edit(edit =>
+          edit.insert(editor.document.positionAt(text.lastIndexOf('}')), ','),
+        );
+        assert.equal(await editor.document.save(), false);
+        assert.equal(writes.length, 1);
+        await vscode.commands.executeCommand(
+          'workbench.action.revertAndCloseActiveEditor',
+        );
+      } finally {
+        globalThis.fetch = original;
+      }
+    },
+  ],
 ];
 
 export async function run(): Promise<void> {

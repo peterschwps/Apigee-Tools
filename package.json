@@ -46,6 +46,7 @@
   "activationEvents": [
     "onLanguage:xml",
     "onWebviewPanel:apigeeTools.dashboard",
+    "onFileSystem:apigee-kvm",
     "workspaceContains:**/apiproxy/*.xml",
     "workspaceContains:**/sharedflowbundle/*.xml"
   ],
@@ -92,6 +93,14 @@
           "pattern": "^([a-z][-a-z0-9]*)?$",
           "patternErrorMessage": "Use the name of a GCloud configuration: lower-case letters, digits, and hyphens.",
           "markdownDescription": "Named GCloud configuration for the dashboard, as listed by `gcloud config configurations list`. Leave empty to use the active configuration."
+        },
+        "apigeeTools.protectedEnvironments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Environments, such as `prod`, in which saving a key value map entry asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment."
         }
       }
     },
@@ -117,6 +126,18 @@
         "title": "Show Flow",
         "category": "Apigee Tools",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "apigeeTools.formatValue",
+        "title": "Format Value",
+        "category": "Apigee Tools",
+        "icon": "$(indent)"
+      },
+      {
+        "command": "apigeeTools.deleteEntry",
+        "title": "Delete Entry",
+        "category": "Apigee Tools",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -128,6 +149,14 @@
         {
           "command": "apigeeTools.unpin",
           "when": "false"
+        },
+        {
+          "command": "apigeeTools.formatValue",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.deleteEntry",
+          "when": "resourceScheme == apigee-kvm"
         }
       ],
       "editor/title": [
@@ -135,6 +164,16 @@
           "command": "apigeeTools.showFlow",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.xml$/i && resourcePath =~ /[\\\\\\/](apiproxy|sharedflowbundle)[\\\\\\/]/i",
           "group": "navigation"
+        },
+        {
+          "command": "apigeeTools.formatValue",
+          "when": "resourceScheme == apigee-kvm && editorLangId =~ /^(json|xml)$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "apigeeTools.deleteEntry",
+          "when": "resourceScheme == apigee-kvm",
+          "group": "navigation@2"
         }
       ],
       "webview/context": [

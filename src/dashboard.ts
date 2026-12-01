@@ -19,6 +19,7 @@ import {
   type ApigeeClient,
 } from './apigee';
 import { registerFlowPanel, type Deployment } from './flowPanel';
+import { registerKvmFiles } from './kvmFiles';
 import {
   gcloudCommand,
   gcloudConfig,
@@ -165,6 +166,14 @@ export function registerDashboard(
       await load();
     },
     signIn,
+  });
+
+  // Entries of key value maps open as documents that save to Apigee
+  registerKvmFiles(context, {
+    client: async () => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base);
+    },
   });
 
   const statusItem = vscode.window.createStatusBarItem(

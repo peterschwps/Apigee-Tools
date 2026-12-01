@@ -90,7 +90,6 @@ export function valueFormat(value: string): ValueFormat {
   return items.length > 1 ? 'list' : 'text';
 }
 
-
 /** Names the kind of the first PEM block. */
 function pemFormat(text: string): ValueFormat {
   const label = /-----\s*BEGIN ?([A-Z0-9 ]*?) ?-----/.exec(text)?.[1] ?? '';
@@ -405,6 +404,14 @@ function closingTag(
     } else if (kind === 'text' && !depth) text = true;
   }
   return { end: -1, text };
+}
+
+/** Says why `formatValue` cannot format a value. */
+export function formatError(value: string): string {
+  const text = value.trim();
+  if (jsonStart.test(text)) return jsonError(text) ?? '';
+  if (xmlStart.test(text)) return xmlError(text) ?? '';
+  return 'Only JSON and XML values can be formatted.';
 }
 
 /**
