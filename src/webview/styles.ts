@@ -107,7 +107,7 @@ export const styles = css`
     color: var(--at-info);
   }
 
-  /* Header: the title and the session, with the context selects in a row below */
+  /* Header: the title and the session, with the environment in a row below */
   .topbar {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -115,7 +115,7 @@ export const styles = css`
     align-items: center;
     gap: 18px 24px;
     padding: 20px 20px 0;
-    /* Keyboard focus follows the rows: the selects come after Refresh */
+    /* Keyboard focus follows the rows: the environment comes after Refresh */
     reading-flow: grid-rows;
   }
 
@@ -155,15 +155,59 @@ export const styles = css`
   }
 
   /* Wide enough for 30-character project IDs; the option list copies the width */
-  #organization,
   #environment {
     width: 250px;
     max-width: 100%;
   }
 
+  .organization-context {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: min(250px, 28vw);
+    min-width: 0;
+    color: var(--at-text-muted);
+    font-size: 12px;
+  }
+
+  .organization-context:not(:last-child) {
+    padding-inline-end: 8px;
+    margin-inline-end: 2px;
+    border-inline-end: 1px solid var(--at-border);
+  }
+
+  .organization-context vscode-icon {
+    flex-shrink: 0;
+    color: inherit;
+  }
+
+  .organization-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+    font: inherit;
+  }
+
+  select.organization-name {
+    padding: 3px 4px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  select.organization-name:hover {
+    background: var(--vscode-list-hoverBackground);
+    color: var(--at-text);
+  }
+
   /* Only the icon, which the tooltip names; a line sets it apart from Refresh */
   .account {
     display: flex;
+    flex-shrink: 0;
     padding-right: 8px;
     border-right: 1px solid var(--at-border);
     color: var(--at-text-muted);
@@ -177,6 +221,7 @@ export const styles = css`
 
   /* Refresh in the account's gray; hover brings the full icon color */
   .session .refresh {
+    flex-shrink: 0;
     color: var(--at-text-muted);
   }
 
@@ -649,5 +694,847 @@ export const styles = css`
     display: flex;
     gap: 4px;
     margin-left: auto;
+  }
+
+  /* Relationships: the graph, and the details beside it on wide windows */
+  .relations {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    align-items: start;
+    gap: 16px;
+  }
+
+  @media (max-width: 1400px) {
+    .relations {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .graph-scroll {
+    overflow-x: auto;
+  }
+
+  /* Five columns with gaps for the edges; the gaps match the graph module */
+  .graph {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(110px, 1fr) 40px) minmax(
+        110px,
+        1fr
+      );
+    align-items: start;
+    min-width: 710px;
+  }
+
+  .column-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    margin-bottom: 8px;
+    white-space: nowrap;
+  }
+
+  .column-title span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .graph-column ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* One row per node, as tall as the pitch of the graph module */
+  .graph-column li {
+    display: flex;
+    align-items: center;
+    height: 28px;
+  }
+
+  /* The edges start below the column titles */
+  .gutter {
+    padding-top: 32px;
+  }
+
+  .gutter svg {
+    display: block;
+    overflow: visible;
+  }
+
+  .node {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--at-border);
+    border-radius: 4px;
+    background: var(--vscode-editor-background);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .node:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  /* The name stands out under the pointer */
+  .node:hover .node-name {
+    font-weight: 600;
+  }
+
+  .node:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  .node.match {
+    border-color: var(--vscode-focusBorder);
+  }
+
+  .node[aria-current='true'] {
+    border-color: var(--vscode-focusBorder);
+    background: var(
+      --vscode-list-inactiveSelectionBackground,
+      var(--vscode-list-hoverBackground)
+    );
+  }
+
+  .node vscode-icon {
+    flex: none;
+  }
+
+  /* vscode-icon sets the icon color itself; flow hook and pin marks stay muted */
+  .node .hook,
+  .node .pin {
+    color: var(--at-text-muted);
+  }
+
+  .node-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Status colors only for lines here too: waiting dashed, revoked dotted */
+  .edge {
+    fill: none;
+    stroke: var(--at-text-muted);
+    stroke-opacity: 0.6;
+  }
+
+  .edge.pending {
+    stroke: var(--at-warning);
+    stroke-opacity: 1;
+    stroke-dasharray: 4 3;
+  }
+
+  .edge.revoked {
+    stroke: var(--at-error);
+    stroke-opacity: 1;
+    stroke-dasharray: 1 3;
+  }
+
+  .edge.hook {
+    stroke-dasharray: 6 3;
+  }
+
+  .side {
+    display: grid;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .group-title {
+    margin: 8px 0 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 0;
+  }
+
+  .facts dt {
+    color: var(--at-text-muted);
+  }
+
+  .facts dd {
+    margin: 0;
+  }
+
+  .custom-attributes {
+    table-layout: fixed;
+    font: inherit;
+    font-size: 12px;
+  }
+
+  .custom-attributes th,
+  .custom-attributes td {
+    padding-block: 5px;
+    font-size: inherit;
+    white-space: pre-wrap;
+    vertical-align: top;
+  }
+
+  .custom-attributes thead th {
+    position: relative;
+    white-space: normal;
+  }
+
+  .custom-attributes tbody th,
+  .custom-attributes tbody td {
+    font-weight: 350;
+  }
+
+  .attribute-resizer {
+    position: absolute;
+    z-index: 1;
+    inset: 3px -6px 3px auto;
+    width: 12px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .attribute-resizer:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  .relation-list {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .relation-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .key-copy[aria-disabled='true'] {
+    border-color: transparent;
+    background: none;
+    color: var(--at-text-muted);
+    cursor: default;
+  }
+
+  .key-copy[aria-disabled='true'] vscode-icon {
+    color: inherit;
+  }
+
+  /* Texts after a name stay beside it while there is room, and wrap there */
+  .relation-list li > .muted,
+  .relation-list .fill {
+    flex: 1 1 10em;
+    min-width: 0;
+  }
+
+  .side .icon-button.labeled {
+    justify-self: start;
+  }
+
+  .hint {
+    margin-top: 4px;
+  }
+
+  /*
+   * Flow view. The DOM lists the stages in run order. Narrow panels show it
+   * as a rail from top to bottom; from 1000 px, Apigee's bands: the request
+   * from left to right, the response below it from right to left.
+   */
+  /* The bundle's name with its kind and path below */
+  .flow-brand {
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  /* Back and Forward in the corner; the icons line up with the title */
+  .history {
+    display: flex;
+    gap: 2px;
+    margin-left: -3px;
+  }
+
+  .icon-button:disabled {
+    background: none;
+    border-color: transparent;
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .flow-brand h1 {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .flow-path {
+    overflow-wrap: anywhere;
+  }
+
+  /* The source with the status of its deployment and its difference */
+  .source {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #source {
+    width: 250px;
+    max-width: 100%;
+  }
+
+  .sign {
+    display: inline-flex;
+  }
+
+  .context .loading {
+    padding: 0;
+  }
+
+  .session .fold {
+    color: var(--at-text-muted);
+  }
+
+  .fold vscode-icon {
+    color: inherit;
+  }
+
+  /* Map and list stay readable in wide tabs */
+  .flow-maps {
+    box-sizing: border-box;
+    display: grid;
+    gap: 28px;
+    max-width: 960px;
+    padding: 16px 20px 28px;
+  }
+
+  .flow-map {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* The map stays at the top while the list of its endpoint scrolls by */
+  /* Above everything that scrolls by, opaque up to the edge of the tab */
+  .overview {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    margin: 0 -20px;
+    padding: 8px 20px 10px;
+    background: var(--vscode-editor-background);
+  }
+
+  /*
+   * The map is framed like the dashboard's cards. Classes place the cells:
+   * the page allows no inline styles.
+   */
+  .stations {
+    position: relative;
+    padding: 10px 12px;
+    border: 1px solid var(--at-border);
+    border-radius: 6px;
+    background: var(--at-surface-raised);
+    display: grid;
+    grid-template-columns: 24px;
+    grid-auto-columns: minmax(0, auto);
+    grid-auto-rows: 26px;
+    row-gap: 6px;
+    align-items: center;
+  }
+
+  .r1 {
+    grid-row: 1;
+  }
+
+  .r2 {
+    grid-row: 2;
+  }
+
+  .c1 {
+    grid-column: 1;
+  }
+
+  /* The client: a dot that the request leaves and the response reaches */
+  .dot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+  }
+
+  .dot::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--at-text-muted);
+  }
+
+  /* Where the request starts: hollow; where the response ends: filled */
+  .dot.start::before {
+    box-sizing: border-box;
+    border: 1.5px solid var(--at-text-muted);
+    background: none;
+  }
+
+  .c2 {
+    grid-column: 2;
+  }
+
+  .c3 {
+    grid-column: 3;
+  }
+
+  .c4 {
+    grid-column: 4;
+  }
+
+  .c5 {
+    grid-column: 5;
+  }
+
+  .c6 {
+    grid-column: 6;
+  }
+
+  .c7 {
+    grid-column: 7;
+  }
+
+  /* The connections, drawn after layout, with an arrow halfway */
+  .links {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .links .link {
+    fill: none;
+    stroke: var(--at-text-muted);
+    stroke-opacity: 0.5;
+  }
+
+  .links .arrow {
+    fill: var(--at-text-muted);
+  }
+
+  .slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: 100%;
+  }
+
+  /* Where the request turns: the backend, or a route without a target */
+  .turn {
+    grid-row: 1;
+    display: flex;
+    align-self: stretch;
+    min-width: 64px;
+    padding-left: 14px;
+  }
+
+  .turn.span2 {
+    grid-row: 1 / span 2;
+  }
+
+  /* Stations look like the nodes of the Relationships graph */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: calc(100% - 8px);
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--at-border);
+    border-radius: 4px;
+    background: var(--vscode-editor-background);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .turn .chip {
+    flex: 1;
+    justify-content: center;
+    max-width: none;
+    height: 100%;
+  }
+
+  .chip:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .chip:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  .chip.empty {
+    border-style: dashed;
+    color: var(--at-text-muted);
+  }
+
+  /* The station whose part of the list is in sight */
+  .chip[aria-current] {
+    border-color: var(--vscode-focusBorder);
+    background: var(
+      --vscode-list-inactiveSelectionBackground,
+      var(--vscode-list-hoverBackground)
+    );
+  }
+
+  .chip-icon {
+    flex: none;
+    color: var(--at-text-muted);
+  }
+
+  .chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The list: rows like the ones of VS Code's trees */
+  .tree {
+    display: grid;
+    min-width: 0;
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+    padding: 2px 0;
+  }
+
+  .row:focus {
+    outline: none;
+  }
+
+  .row.active {
+    cursor: pointer;
+  }
+
+  .row.band {
+    margin-top: 18px;
+  }
+
+  .row.band:first-child {
+    margin-top: 0;
+  }
+
+  .row.station {
+    padding-top: 10px;
+  }
+
+  .row {
+    padding-left: var(--indent, 0);
+  }
+
+  .level-2 {
+    --indent: 22px;
+  }
+
+  .level-3 {
+    --indent: 42px;
+  }
+
+  .level-4 {
+    --indent: 62px;
+  }
+
+  .level-5 {
+    --indent: 82px;
+  }
+
+  .level-6 {
+    --indent: 102px;
+  }
+
+  /*
+   * The cases of a first-match group branch apart, since only one runs: one
+   * line down the group, a short one to each case. Steps sit inside.
+   */
+  .row.in-branch {
+    padding-left: calc(var(--indent) + 18px);
+  }
+
+  .branch {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--indent) + 7px);
+    width: 12px;
+  }
+
+  .branch.through,
+  .branch.end {
+    left: calc(var(--indent) - 13px);
+  }
+
+  .branch::before,
+  .branch::after {
+    content: '';
+    position: absolute;
+    left: 0;
+  }
+
+  /* As strong as the map's connections: the alternatives must stand out */
+  .branch::before {
+    border-left: 1px solid
+      color-mix(in srgb, var(--at-text-muted) 60%, transparent);
+  }
+
+  .branch.first::before {
+    top: 14px;
+    bottom: 0;
+  }
+
+  .branch.middle::before,
+  .branch.through::before {
+    top: 0;
+    bottom: 0;
+  }
+
+  .branch.last::before {
+    top: 0;
+    height: 14px;
+  }
+
+  .branch.first::after,
+  .branch.middle::after,
+  .branch.last::after,
+  .branch.only::after {
+    top: 14px;
+    width: 12px;
+    border-top: 1px solid
+      color-mix(in srgb, var(--at-text-muted) 60%, transparent);
+  }
+
+  .twisty {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 24px;
+  }
+
+  .twisty vscode-icon {
+    cursor: pointer;
+  }
+
+  /* What a row says; hover, focus, and the marks draw around it */
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+  }
+
+  .row.active:hover > .label,
+  .row.active:hover .pill {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .row:focus-visible > .label,
+  .row:focus-visible .pill {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  /* The row whose file was opened last, and the route the view follows */
+  .row[aria-selected='true'] > .label,
+  .row[aria-selected='true'] .pill,
+  .row[aria-current='true'] > .label {
+    border-color: var(--vscode-focusBorder);
+    background: var(
+      --vscode-list-inactiveSelectionBackground,
+      var(--vscode-list-hoverBackground)
+    );
+  }
+
+  .band-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .station-name {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .segment-label {
+    color: var(--at-text-muted);
+  }
+
+  .label .summary,
+  .label .destination,
+  .label.muted .case-name {
+    color: var(--at-text-muted);
+  }
+
+  .case-name {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Conditions, destinations, and descriptions give way before the name */
+  .label .summary,
+  .label .destination {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A step: its policy in a box, with its condition in a block below */
+  .step-box {
+    display: grid;
+    justify-items: start;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pill {
+    display: inline-grid;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--at-border);
+    border-radius: 4px;
+    background: var(--vscode-editor-background);
+    white-space: nowrap;
+  }
+
+  .pill-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+  }
+
+  .pill.muted .pill-name {
+    color: var(--at-text-muted);
+  }
+
+  .pill-name {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The name stands out under the pointer, as in the Relationships graph */
+  .row.step:hover .pill-name {
+    font-weight: 600;
+  }
+
+  /* The type gives way first when a step runs out of room */
+  .pill .type {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--at-text-muted);
+    text-overflow: ellipsis;
+  }
+
+  .condition {
+    min-width: 0;
+    padding: 3px 6px 4px;
+    overflow: hidden;
+    border-top: 1px solid var(--at-border);
+    color: var(--at-text-muted);
+    text-overflow: ellipsis;
+  }
+
+  /* The stations of a band hang on a line: shapes, never read aloud */
+  .rail-first::before,
+  .rail-middle::before,
+  .rail-last::before,
+  .rail-through::before {
+    content: '';
+    position: absolute;
+    left: 7px;
+    border-left: 1px solid var(--at-border);
+  }
+
+  .rail-first::before {
+    top: 22px;
+    bottom: 0;
+  }
+
+  .rail-middle::before,
+  .rail-through::before {
+    top: 0;
+    bottom: 0;
+  }
+
+  .rail-last::before {
+    top: 0;
+    height: 22px;
+  }
+
+  .mark-circle::after,
+  .mark-square::after {
+    content: '';
+    position: absolute;
+    top: 18px;
+    left: 3px;
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border: 1px solid var(--at-text-muted);
+    background: var(--vscode-editor-background);
+  }
+
+  .mark-circle::after {
+    border-radius: 50%;
   }
 `;

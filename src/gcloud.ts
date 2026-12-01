@@ -65,7 +65,7 @@ export function gcloudInvocation(
   if ([path, ...args].some(part => unsafeForCmd.test(part))) {
     throw new GcloudError(
       'failed',
-      `The GCloud path "${path}" contains characters that cmd.exe cannot take.`,
+      'The GCloud path contains characters that Windows Command Prompt cannot handle safely.',
     );
   }
   return { file: [`"${path}"`, ...args].join(' '), args: [], shell: true };

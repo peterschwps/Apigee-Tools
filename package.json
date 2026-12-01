@@ -3,7 +3,7 @@
   "displayName": "Apigee Tools",
   "publisher": "peterschwps",
   "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, and a read-only dashboard of an organization's deployments.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": false,
   "license": "MIT",
   "icon": "images/icon.png",
@@ -20,9 +20,9 @@
   },
   "categories": [
     "Linters",
-    "Programming Languages"
+    "Programming Languages",
+    "Visualization"
   ],
-  "preview": true,
   "keywords": [
     "apigee",
     "apigee x",
@@ -31,7 +31,13 @@
     "google cloud",
     "api management",
     "xml",
-    "linter"
+    "linter",
+    "dashboard",
+    "deployments",
+    "api gateway",
+    "policies",
+    "gcp",
+    "intellisense"
   ],
   "main": "./dist/extension.js",
   "bin": {
@@ -46,7 +52,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Linting works in Restricted Mode. The dashboard runs GCloud and reads from the Apigee API, so it needs a trusted workspace."
+      "description": "Linting and the flow view of local bundles work in Restricted Mode. The dashboard and the flow view of environments run GCloud and read from the Apigee API, so they need a trusted workspace."
     }
   },
   "contributes": {
@@ -95,8 +101,55 @@
         "title": "Open Dashboard",
         "category": "Apigee Tools",
         "icon": "$(dashboard)"
+      },
+      {
+        "command": "apigeeTools.pin",
+        "title": "Pin",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.unpin",
+        "title": "Unpin",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.showFlow",
+        "title": "Show Flow",
+        "category": "Apigee Tools",
+        "icon": "$(arrow-swap)"
       }
-    ]
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "apigeeTools.pin",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.unpin",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "apigeeTools.showFlow",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.xml$/i && resourcePath =~ /[\\\\\\/](apiproxy|sharedflowbundle)[\\\\\\/]/i",
+          "group": "navigation"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "apigeeTools.pin",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && !nodePinned",
+          "group": "pin@1"
+        },
+        {
+          "command": "apigeeTools.unpin",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && nodePinned",
+          "group": "pin@2"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:extension && npm run build:webview && tsx scripts/notices.ts",

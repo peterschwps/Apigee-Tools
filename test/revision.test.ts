@@ -7,6 +7,7 @@ import {
   rename,
   rm,
   symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import {
   differs,
   fingerprints,
   readBundle,
+  sharedFlowCalls,
   unzip,
 } from '../src/revision';
 
@@ -79,6 +81,16 @@ test('a local bundle is read with the keys of the archive', async () => {
     [...local.keys()].sort(),
     [...(await revision()).keys()].sort(),
   );
+});
+
+test('a local bundle past 64 MiB is not read', async () => {
+  const directory = await editedCopy('large', async copy => {
+    // A sparse file, which takes no room on disk
+    const large = path.join(copy, 'resources', 'oas', 'large.yaml');
+    await writeFile(large, '');
+    await truncate(large, 65 * 1024 * 1024);
+  });
+  await assert.rejects(readBundle(directory, 'apis'), /more than 64 MiB/);
 });
 
 test('the deployed revision of an unchanged bundle does not differ', async () => {
@@ -185,4 +197,27 @@ test('linked directories are read and link cycles end', async t => {
     differs(fingerprints(await revision()), fingerprints(local)),
     false,
   );
+});
+
+test('shared flow calls come from FlowCallout policies with static names', () => {
+  const callout = (name: string) =>
+    Buffer.from(
+      `<FlowCallout name="FC-${name.length}">\n  <SharedFlowBundle>${name}</SharedFlowBundle>\n</FlowCallout>`,
+    );
+  const files = new Map([
+    ['apiproxy/policies/FC-Cors.xml', callout('cors')],
+    ['apiproxy/policies/FC-Again.xml', callout('cors')],
+    ['apiproxy/policies/FC-Dynamic.xml', callout('{flow.target}')],
+    [
+      'apiproxy/policies/FC-Bom.xml',
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), callout('bom')]),
+    ],
+    ['sharedflowbundle/policies/FC-Nested.xml', callout('nested')],
+    [
+      'apiproxy/policies/AM-Set.xml',
+      Buffer.from('<AssignMessage name="AM-Set"/>'),
+    ],
+    ['apiproxy/proxies/default.xml', callout('not-a-policy')],
+  ]);
+  assert.deepEqual(sharedFlowCalls(files), ['bom', 'cors', 'nested']);
 });

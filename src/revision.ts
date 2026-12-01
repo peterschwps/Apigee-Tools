@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { referencePattern } from './bundle';
 import { classifyDocument } from './linter';
 import type { Kind } from './protocol';
-import { parseXml, type XmlNode } from './xml';
+import { parseXml, rootElementName, type XmlNode } from './xml';
 
 /** Bundle files by path, such as `apiproxy/policies/AM-Set.xml`. */
 export type BundleFiles = Map<string, Buffer>;
@@ -118,8 +119,10 @@ export async function readBundle(
   const files: BundleFiles = new Map();
 
   // Links count like what they point to; a set of visited directories ends
-  // link cycles, and hidden files such as .DS_Store are never bundle files
+  // link cycles, and hidden files such as .DS_Store are never bundle files.
+  // A link to a large directory stops at the size of a revision's content.
   const visited = new Set<string>();
+  let total = 0;
   const walk = async (current: string, relative: string): Promise<void> => {
     const real = await realpath(current);
     if (visited.has(real)) return;
@@ -131,6 +134,10 @@ export async function readBundle(
       const info = await stat(file).catch(() => undefined);
       if (info?.isDirectory()) await walk(file, key);
       else if (info?.isFile()) {
+        total += info.size;
+        if (total > maxContentBytes) {
+          throw new Error('The bundle holds more than 64 MiB.');
+        }
         files.set(`${bundleDirectory(kind)}/${key}`, await readFile(file));
       }
     }
@@ -188,6 +195,25 @@ export function differs(
 ): boolean {
   const { changed, added, removed } = compareBundles(remote, local);
   return Boolean(changed.length || added.length || removed.length);
+}
+
+/**
+ * Returns the shared flows that the FlowCallout policies of a bundle call,
+ * sorted. Names with templates are left out, since they resolve at runtime.
+ */
+export function sharedFlowCalls(files: BundleFiles): string[] {
+  const names = new Set<string>();
+  for (const [file, content] of files) {
+    if (classifyDocument(file) !== 'policy') continue;
+    const xml = content.toString('utf8').replace(/^﻿/, '');
+    // Most policies are something else, which the root name tells cheaply
+    if (rootElementName(xml) !== 'FlowCallout') continue;
+    const name = parseXml(xml).root?.children.find(
+      child => child.name === 'SharedFlowBundle',
+    )?.text?.value;
+    if (name && referencePattern.test(name)) names.add(name);
+  }
+  return [...names].sort();
 }
 
 /**
