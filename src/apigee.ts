@@ -714,7 +714,7 @@ export function deployedRevisions(
   rows: readonly Row[],
 ): { row: Row; revision: string }[] {
   const seen = new Set<string>();
-  return statusTargets(rows, Infinity).flatMap(({ row, environment }) => {
+  return statusTargets(rows).flatMap(({ row, environment }) => {
     const revision = row.cells[environment].revision;
     const key = `${row.kind}/${row.name}/${revision}`;
     if (seen.has(key)) return [];
@@ -764,24 +764,26 @@ export function applyStatus(cell: Cell, status: DeploymentStatus): void {
 
 /**
  * Picks the deployments whose status to load: those of local bundles first,
- * then the most recently deployed, at most `limit`.
+ * then the most recently deployed, in one environment or in all of them.
  */
 export function statusTargets(
   rows: readonly Row[],
-  limit: number,
+  environment?: string,
 ): { row: Row; environment: string }[] {
   const deployedAt = (target: { row: Row; environment: string }) =>
     target.row.cells[target.environment].deployedAt ?? 0;
   return rows
     .flatMap(row =>
-      Object.keys(row.cells).map(environment => ({ row, environment })),
+      (environment === undefined
+        ? Object.keys(row.cells)
+        : [environment].filter(name => row.cells[name])
+      ).map(name => ({ row, environment: name })),
     )
     .sort(
       (a, b) =>
         Number(b.row.local) - Number(a.row.local) ||
         deployedAt(b) - deployedAt(a),
-    )
-    .slice(0, limit);
+    );
 }
 
 /** Runs at most `size` tasks at a time; a finished task hands over its slot. */
