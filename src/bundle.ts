@@ -2,8 +2,8 @@ import type { Dirent } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { applyDirectives } from './directives';
-import { removeElementEdit } from './fixes';
-import { lint, type LintIssue } from './linter';
+import { removeElementEdit, type TextEdit } from './fixes';
+import { classifyDocument, lint, type LintIssue } from './linter';
 import type { DocumentSpec } from './spec';
 import { parseXml, type XmlNode, type XmlText } from './xml';
 
@@ -121,22 +121,10 @@ async function manifestPolicyIssues(
   root: XmlNode,
   bundleRoot: string,
 ): Promise<LintIssue[]> {
-  const policies = root.children
-    .filter(child => child.name === 'Policies')
-    .flatMap(node => node.children)
-    .flatMap(node =>
-      node.name === 'Policy' &&
-      node.text &&
-      referencePattern.test(node.text.value)
-        ? [{ node, text: node.text }]
-        : [],
-    );
+  const policies = root.children.flatMap(manifestPolicyReferences);
   if (!policies.length) return [];
-  const entries = await readEntries(path.join(bundleRoot, 'policies'));
-  if (!entries) return [];
-
-  // Compare with the policy files, since the manifest lists file names
-  const files = new Set(entries.filter(isXmlFile).map(entry => stem(entry)));
+  const files = await policyFileNames(bundleRoot);
+  if (!files) return [];
   const reference =
     root.name === 'APIProxy' ? 'api-proxy' : 'shared-flow-bundle';
   const source = `https://docs.cloud.google.com/apigee/docs/api-platform/reference/${reference}-configuration-reference#baseconfiguration-baseconfigurationelements`;
@@ -155,6 +143,125 @@ async function manifestPolicyIssues(
       },
       createFile: path.join(bundleRoot, 'policies', `${text.value}.xml`),
     }));
+}
+
+/** Returns the bulk edits offered on a manifest's Policies opening tag. */
+export async function manifestPolicyFixes(
+  xml: string,
+  filePath: string,
+  selectionStart: number,
+  selectionEnd: number,
+): Promise<{ title: string; edits: TextEdit[] }[]> {
+  const kind = classifyDocument(filePath);
+  if (kind !== 'apiProxy' && kind !== 'sharedFlowBundle') return [];
+  const { root, syntaxIssues } = parseXml(xml);
+  const expectedRoot = kind === 'apiProxy' ? 'APIProxy' : 'SharedFlowBundle';
+  if (syntaxIssues.length || root?.name !== expectedRoot) return [];
+  const block = root.children.find(
+    node =>
+      node.name === 'Policies' &&
+      selectionStart <=
+        xml.indexOf('>', node.attributes.at(-1)?.valueEnd ?? node.nameEnd) &&
+      selectionEnd >= node.start,
+  );
+  if (!block) return [];
+
+  const files = await policyFileNames(path.dirname(filePath));
+  if (!files) return [];
+  const references = root.children.flatMap(manifestPolicyReferences);
+  const stale = references.filter(({ text }) => !files.has(text.value));
+  const listed = new Set(references.map(({ text }) => text.value));
+  const missing = [...files]
+    .filter(
+      name =>
+        referencePattern.test(name) &&
+        name === name.trim() &&
+        !listed.has(name),
+    )
+    .sort();
+  const fixes: { title: string; edits: TextEdit[] }[] = [];
+  if (stale.length) {
+    fixes.push({
+      title: 'Remove all stale policy references',
+      edits: stale.map(({ node }) => removeElementEdit(xml, node)),
+    });
+  }
+  if (missing.length) {
+    fixes.push({
+      title: 'Add all missing policy references',
+      edits: [insertPolicyReferences(xml, root, block, missing)],
+    });
+  }
+  return fixes;
+}
+
+function manifestPolicyReferences(
+  block: XmlNode,
+): { node: XmlNode; text: XmlText }[] {
+  if (block.name !== 'Policies') return [];
+  return block.children.flatMap(node =>
+    node.name === 'Policy' &&
+    node.text &&
+    referencePattern.test(node.text.value)
+      ? [{ node, text: node.text }]
+      : [],
+  );
+}
+
+/** Manifest entries use file stems, independently of policy name attributes. */
+async function policyFileNames(
+  bundleRoot: string,
+): Promise<Set<string> | undefined> {
+  const entries = await readEntries(path.join(bundleRoot, 'policies'));
+  return entries && new Set(entries.filter(isXmlFile).map(stem));
+}
+
+/** Appends entries without rewriting existing references, comments, or whitespace. */
+function insertPolicyReferences(
+  xml: string,
+  root: XmlNode,
+  block: XmlNode,
+  names: readonly string[],
+): TextEdit {
+  const children = names.map(name => `<Policy>${name}</Policy>`);
+  const selfClosing = xml.slice(block.end - 2, block.end) === '/>';
+  const closeStart = selfClosing
+    ? block.start + xml.slice(block.start, block.end - 2).trimEnd().length
+    : xml.lastIndexOf('</', block.end - 1);
+  const openingIndent = indentationAt(xml, block.start);
+  const closingIndent = selfClosing
+    ? openingIndent
+    : indentationAt(xml, closeStart);
+  const newline = xml.includes('\r\n') ? '\r\n' : '\n';
+  const step =
+    openingIndent?.slice(indentationAt(xml, root.start)?.length ?? 0) || '  ';
+  const childIndent =
+    block.children
+      .map(child => indentationAt(xml, child.start))
+      .find(indent => indent !== undefined) ?? (closingIndent ?? '') + step;
+  const lines = children.map(child => childIndent + child + newline).join('');
+  if (selfClosing) {
+    return {
+      start: closeStart,
+      end: block.end,
+      text:
+        closingIndent === undefined
+          ? `>${children.join('')}</Policies>`
+          : `>${newline}${lines}${closingIndent}</Policies>`,
+    };
+  }
+  const start = closeStart - (closingIndent?.length ?? 0);
+  return {
+    start,
+    end: start,
+    text: closingIndent === undefined ? children.join('') : lines,
+  };
+}
+
+/** Gets the indentation of an offset when it begins an otherwise empty line. */
+function indentationAt(xml: string, offset: number): string | undefined {
+  const preceding = xml.slice(xml.lastIndexOf('\n', offset - 1) + 1, offset);
+  return /^[ \t]*$/.test(preceding) ? preceding : undefined;
 }
 
 /** Warns about resource files with no static reference in the bundle (AX115). */

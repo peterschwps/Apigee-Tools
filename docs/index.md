@@ -159,6 +159,11 @@ Use the light bulb or **Ctrl+.** on a diagnostic:
 - **Remove policy reference** removes an AX112 manifest entry, including its line when it contains only that entry.
 - **Create policies/….xml** creates and opens an empty file for an AX112 manifest entry. Existing files are preserved. Configure the policy in the new file; this fix checks file existence only.
 
+Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifest to update the list in one edit:
+
+- **Remove all stale policy references** removes entries whose XML file is missing from `policies/`.
+- **Add all missing policy references** adds the file names of policies that are absent from the list. Existing entries and comments stay in place.
+
 ## Navigation
 
 **Go to Definition** (F12 or Ctrl/Cmd+click) follows the names that connect bundle files:
