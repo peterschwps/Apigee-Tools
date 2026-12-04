@@ -1,7 +1,13 @@
 import path from 'node:path';
 import { minimatch } from 'minimatch';
 import * as vscode from 'vscode';
-import { bundlePolicyNames, findBundleRoot, lintFile, readXml } from './bundle';
+import {
+  bundlePolicyNames,
+  findBundleRoot,
+  lintFile,
+  manifestPolicyFixes,
+  readXml,
+} from './bundle';
 import { complete, type Suggestion } from './completion';
 import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
@@ -50,6 +56,8 @@ const referenceDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
 ]);
 const resourceDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
   'policy',
+  'apiProxy',
+  'sharedFlowBundle',
 ]);
 
 const completionKinds: Record<Suggestion['kind'], vscode.CompletionItemKind> = {
@@ -158,10 +166,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Watch the bundle files that references and resource checks depend on
   const referenceWatcher = vscode.workspace.createFileSystemWatcher(
-    '**/{apiproxy,sharedflowbundle}/{policies,targets}/*.xml',
+    '**/{apiproxy,sharedflowbundle}/{policies,proxies,targets,sharedflows}/*.[xX][mM][lL]',
   );
   const resourceWatcher = vscode.workspace.createFileSystemWatcher(
-    '**/{apiproxy,sharedflowbundle}/resources/{oas,xsd,wsdl}/*',
+    '**/{apiproxy,sharedflowbundle}/resources/*/*',
   );
   const refreshReferences = () => refresh(referenceDocuments);
   const refreshResources = () => refresh(resourceDocuments);
@@ -195,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.languages.registerCodeActionsProvider(
       xmlFiles,
-      codeActionProvider(published),
+      codeActionProvider(published, specs),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
     ),
     vscode.languages.registerDefinitionProvider(
@@ -261,20 +269,47 @@ function completionProvider(
   };
 }
 
-/** Offers quick fixes for the diagnostics of the linted document version. */
+/** Offers fixes for diagnostics and for the manifest's policy list. */
 function codeActionProvider(
   published: ReadonlyMap<string, Published>,
+  specs: readonly DocumentSpec[],
 ): vscode.CodeActionProvider {
   return {
-    provideCodeActions(document, _range, codeActionContext) {
+    async provideCodeActions(document, range, codeActionContext, token) {
+      if (!applicable(document, specs) || token.isCancellationRequested)
+        return [];
+      const version = document.version;
+      const bulkFixes = await manifestPolicyFixes(
+        document.getText(),
+        document.uri.fsPath,
+        document.offsetAt(range.start),
+        document.offsetAt(range.end),
+      );
+      if (
+        token.isCancellationRequested ||
+        document.isClosed ||
+        document.version !== version
+      )
+        return [];
+
       // Fixes need the issues of the diagnostics' document version
       const current = published.get(document.uri.toString());
-      if (!current || current.version !== document.version) return [];
-      return codeActionContext.diagnostics
-        .filter(diagnostic => diagnostic.source === diagnosticSource)
-        .flatMap(diagnostic =>
-          quickFixes(document, diagnostic, current.issues),
-        );
+      const diagnosticFixes =
+        current?.version === version
+          ? codeActionContext.diagnostics
+              .filter(diagnostic => diagnostic.source === diagnosticSource)
+              .flatMap(diagnostic =>
+                quickFixes(document, diagnostic, current.issues),
+              )
+          : [];
+      return [
+        ...diagnosticFixes,
+        ...bulkFixes.map(({ title, edits }) =>
+          fixAction(title, undefined, edit => {
+            for (const change of edits) addTextEdit(edit, document, change);
+          }),
+        ),
+      ];
     },
   };
 }
@@ -528,8 +563,7 @@ function toDiagnostic(
 }
 
 /**
- * Returns the quick fixes for a diagnostic: the documented replacement, the
- * manifest fixes of AX112, and a directive that disables the rule.
+ * Returns fixes for the finding and a directive that disables the rule.
  */
 function quickFixes(
   document: vscode.TextDocument,
@@ -552,7 +586,7 @@ function quickFixes(
     actions.push(action);
   }
   if (remove) {
-    const action = fixAction('Remove policy reference', diagnostic, edit =>
+    const action = fixAction(remove.title, diagnostic, edit =>
       addTextEdit(edit, document, remove),
     );
     actions.push(action);
@@ -588,13 +622,13 @@ function quickFixes(
 /** Creates a quick fix for a diagnostic with an edit that `fill` builds. */
 function fixAction(
   title: string,
-  diagnostic: vscode.Diagnostic,
+  diagnostic: vscode.Diagnostic | undefined,
   fill: (edit: vscode.WorkspaceEdit) => void,
 ): vscode.CodeAction {
   const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
   action.edit = new vscode.WorkspaceEdit();
   fill(action.edit);
-  action.diagnostics = [diagnostic];
+  if (diagnostic) action.diagnostics = [diagnostic];
   return action;
 }
 

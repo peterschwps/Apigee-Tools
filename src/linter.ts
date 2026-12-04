@@ -1,7 +1,12 @@
 import { isIP } from 'node:net';
 import policyPrefixData from '../data/policy-prefixes.json';
 import { applyDirectives } from './directives';
-import { closestValue, type TextEdit } from './fixes';
+import {
+  closestValue,
+  removeAttributeEdit,
+  removeElementEdit,
+  type TextEdit,
+} from './fixes';
 import {
   elementMap,
   normalizeEnumValue,
@@ -11,7 +16,12 @@ import {
   type ElementSpec,
   type ValueSpec,
 } from './spec';
-import { parseXml, type XmlDocument, type XmlNode } from './xml';
+import {
+  parseXml,
+  type XmlAttribute,
+  type XmlDocument,
+  type XmlNode,
+} from './xml';
 
 /** Describes a finding; offsets refer to the linted document. */
 export type LintIssue = {
@@ -26,20 +36,20 @@ export type LintIssue = {
   severity?: 'error' | 'warning';
   /** Documented value that likely replaces a mistyped one. */
   replacement?: string;
-  /** Edit removing a stale manifest entry. */
-  remove?: TextEdit;
+  /** Quick fix removing the XML associated with the finding. */
+  remove?: TextEdit & { title: string };
   /** Bundle-local file to create for a missing manifest entry. */
   createFile?: string;
 };
 
 /** Holds what the element checks of one document share. */
 type CheckContext = {
+  /** Source text for removal edits, available only when the XML parses. */
+  xml?: string;
   /** Element specifications by path. */
   elements: ReadonlyMap<string, ElementSpec>;
   /** Names of all documented elements, to tell misplaced from unknown ones. */
   knownNames: ReadonlySet<string>;
-  /** Whether to check required and repeated content. */
-  checkContent: boolean;
   issues: LintIssue[];
 };
 
@@ -104,7 +114,7 @@ export function lint(
   // A newly created file is empty until its root element is typed
   if (!xml.trim()) return [];
   const parsed = parseXml(xml);
-  const issues = lintDocument(parsed, filePath, specs);
+  const issues = lintDocument(xml, parsed, filePath, specs);
   return applyDirectives(xml, parsed.comments, issues).filter(
     issue => !ignoredRules.has(issue.rule),
   );
@@ -112,6 +122,7 @@ export function lint(
 
 /** Collects syntax issues and the findings of the matching specification. */
 function lintDocument(
+  xml: string,
   parsed: XmlDocument,
   filePath: string,
   specs: readonly DocumentSpec[],
@@ -145,9 +156,9 @@ function lintDocument(
     element.path.slice(element.path.lastIndexOf('/') + 1),
   );
   checkElement(root, `/${root.name}`, {
+    xml: valid ? xml : undefined,
     elements: elementMap(spec),
     knownNames: new Set(knownNames),
-    checkContent: valid,
     issues,
   });
   if (spec.kind === 'policy' && valid) {
@@ -177,8 +188,10 @@ function checkElement(
       severity: 'warning',
     });
   }
-  issues.push(...attributeIssues(node, spec));
-  if (context.checkContent) issues.push(...contentIssues(node, spec));
+  issues.push(...attributeIssues(node, spec, context.xml));
+  if (context.xml !== undefined) {
+    issues.push(...contentIssues(node, spec, context.xml));
+  }
   const issue = textIssue(node, spec);
   if (issue) issues.push(issue);
 
@@ -204,12 +217,17 @@ function checkElement(
         : `Unknown element <${child.name}> inside <${node.name}>.`,
       ...nameRange(child),
       source: spec.source,
+      remove: elementRemoval(context.xml, child),
     });
   }
 }
 
 /** Reports unknown attributes and invalid attribute values. */
-function attributeIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function attributeIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml?: string,
+): LintIssue[] {
   const issues: LintIssue[] = [];
   for (const attribute of node.attributes) {
     const attributeSpec = ownValue(spec.attributes, attribute.name);
@@ -225,6 +243,7 @@ function attributeIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
           start: attribute.start,
           end: attribute.end,
           source: spec.source,
+          remove: attributeRemoval(xml, attribute),
         });
       }
       continue;
@@ -246,7 +265,12 @@ function attributeIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
       valueEnd,
       attributeSpec.source || spec.source,
     );
-    if (issue) issues.push(issue);
+    if (issue) {
+      if (issue.rule !== 'AX110' && !attributeSpec.required) {
+        issue.remove = attributeRemoval(xml, attribute);
+      }
+      issues.push(issue);
+    }
   }
   return issues;
 }
@@ -349,15 +373,19 @@ function valueIssue(
 }
 
 /** Reports missing, repeated, and conflicting content of an element. */
-function contentIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function contentIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml: string,
+): LintIssue[] {
   return [
     ...requiredIssues(node, spec),
-    ...groupIssues(node, spec),
-    ...singleChildIssues(node, spec),
-    ...duplicateAttributeIssues(node, spec),
-    ...textLimitIssues(node, spec),
+    ...groupIssues(node, spec, xml),
+    ...singleChildIssues(node, spec, xml),
+    ...duplicateAttributeIssues(node, spec, xml),
+    ...textLimitIssues(node, spec, xml),
     ...conditionalIssues(node, spec),
-    ...conflictIssues(node, spec),
+    ...conflictIssues(node, spec, xml),
   ];
 }
 
@@ -392,7 +420,11 @@ function requiredIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
  * Reports groups of children or attributes outside their count limits; an
  * excess is reported at the first item beyond the maximum (AX107).
  */
-function groupIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function groupIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml: string,
+): LintIssue[] {
   const issues: LintIssue[] = [];
   for (const group of spec.childGroups ?? []) {
     const names = group.children.join(', ');
@@ -413,6 +445,7 @@ function groupIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
         message: `Expected at most ${group.max} of: ${names}.`,
         ...nameRange(matching[group.max]),
         source: group.source,
+        remove: elementRemoval(xml, matching[group.max]),
       });
     }
   }
@@ -437,6 +470,7 @@ function groupIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
         start: excess.start,
         end: excess.end,
         source: group.source,
+        remove: attributeRemoval(xml, excess),
       });
     }
   }
@@ -444,7 +478,11 @@ function groupIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
 }
 
 /** Reports the second occurrence of children allowed only once (AX107). */
-function singleChildIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function singleChildIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml: string,
+): LintIssue[] {
   const issues: LintIssue[] = [];
   for (const name of spec.singleChildren ?? []) {
     const matching = node.children.filter(child => child.name === name);
@@ -454,6 +492,7 @@ function singleChildIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
         message: `Only one <${name}> is allowed inside <${node.name}>.`,
         ...nameRange(matching[1]),
         source: spec.source,
+        remove: elementRemoval(xml, matching[1]),
       });
     }
   }
@@ -464,6 +503,7 @@ function singleChildIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
 function duplicateAttributeIssues(
   node: XmlNode,
   spec: ElementSpec,
+  xml: string,
 ): LintIssue[] {
   const unique = spec.uniqueChildAttribute;
   if (!unique) return [];
@@ -482,6 +522,7 @@ function duplicateAttributeIssues(
         start: attribute.valueStart ?? child.nameStart,
         end: attribute.valueEnd ?? child.nameEnd,
         source: unique.source,
+        remove: elementRemoval(xml, child),
       });
     }
     seen.add(attribute.value);
@@ -490,7 +531,11 @@ function duplicateAttributeIssues(
 }
 
 /** Reports each child text beyond the documented maximum (AX107). */
-function textLimitIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function textLimitIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml: string,
+): LintIssue[] {
   const limit = spec.childTextLimit;
   if (!limit) return [];
   const issues: LintIssue[] = [];
@@ -507,6 +552,7 @@ function textLimitIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
           message: `At most ${limit.max} <${limit.child}> may have <${limit.descendant}>${limit.value}</${limit.descendant}>.`,
           ...nameRange(nested),
           source: limit.source,
+          remove: elementRemoval(xml, nested),
         });
       }
     }
@@ -540,7 +586,11 @@ function conditionalIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
 }
 
 /** Reports content combined with a conflicting child (AX107). */
-function conflictIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
+function conflictIssues(
+  node: XmlNode,
+  spec: ElementSpec,
+  xml: string,
+): LintIssue[] {
   const issues: LintIssue[] = [];
   for (const conflict of spec.conflicts ?? []) {
     const first = conflict.attribute
@@ -558,6 +608,7 @@ function conflictIssues(node: XmlNode, spec: ElementSpec): LintIssue[] {
       message: `${label} cannot be combined with <${conflict.withChild}>.`,
       ...nameRange(second),
       source: conflict.source,
+      remove: elementRemoval(xml, second),
     });
   }
   return issues;
@@ -608,4 +659,21 @@ function policyNameIssues(
 /** Returns the range of an element name, where element-level issues appear. */
 function nameRange(node: XmlNode): { start: number; end: number } {
   return { start: node.nameStart, end: node.nameEnd };
+}
+
+function elementRemoval(
+  xml: string | undefined,
+  node: XmlNode,
+): LintIssue['remove'] {
+  if (xml === undefined) return undefined;
+  return { ...removeElementEdit(xml, node), title: `Remove <${node.name}>` };
+}
+
+function attributeRemoval(
+  xml: string | undefined,
+  attribute: XmlAttribute,
+): LintIssue['remove'] {
+  const edit =
+    xml === undefined ? undefined : removeAttributeEdit(xml, attribute);
+  return edit && { ...edit, title: `Remove attribute "${attribute.name}"` };
 }
