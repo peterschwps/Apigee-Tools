@@ -5,7 +5,7 @@ import { applyDirectives } from './directives';
 import { removeElementEdit, type TextEdit } from './fixes';
 import { classifyDocument, lint, type LintIssue } from './linter';
 import type { DocumentSpec } from './spec';
-import { parseXml, type XmlNode, type XmlText } from './xml';
+import { parseXml, type XmlComment, type XmlNode, type XmlText } from './xml';
 
 /** Describes how a policy references a resource: element and URL schemes. */
 type ResourcePolicy = { element: string; schemes: readonly string[] };
@@ -154,7 +154,7 @@ export async function manifestPolicyFixes(
 ): Promise<{ title: string; edits: TextEdit[] }[]> {
   const kind = classifyDocument(filePath);
   if (kind !== 'apiProxy' && kind !== 'sharedFlowBundle') return [];
-  const { root, syntaxIssues } = parseXml(xml);
+  const { root, comments, syntaxIssues } = parseXml(xml);
   const expectedRoot = kind === 'apiProxy' ? 'APIProxy' : 'SharedFlowBundle';
   if (syntaxIssues.length || root?.name !== expectedRoot) return [];
   const block = root.children.find(
@@ -171,14 +171,10 @@ export async function manifestPolicyFixes(
   const references = root.children.flatMap(manifestPolicyReferences);
   const stale = references.filter(({ text }) => !files.has(text.value));
   const listed = new Set(references.map(({ text }) => text.value));
-  const missing = [...files]
-    .filter(
-      name =>
-        referencePattern.test(name) &&
-        name === name.trim() &&
-        !listed.has(name),
-    )
-    .sort();
+  const missing = [...files].filter(
+    name =>
+      referencePattern.test(name) && name === name.trim() && !listed.has(name),
+  );
   const fixes: { title: string; edits: TextEdit[] }[] = [];
   if (stale.length) {
     fixes.push({
@@ -189,7 +185,7 @@ export async function manifestPolicyFixes(
   if (missing.length) {
     fixes.push({
       title: 'Add all missing policy references',
-      edits: [insertPolicyReferences(xml, root, block, missing)],
+      edits: sortedPolicyEdits(xml, root, block, missing, comments),
     });
   }
   return fixes;
@@ -216,7 +212,67 @@ async function policyFileNames(
   return entries && new Set(entries.filter(isXmlFile).map(stem));
 }
 
-/** Appends entries without rewriting existing references, comments, or whitespace. */
+/** Inserts missing policies in name order and keeps leading comments with their entries. */
+function sortedPolicyEdits(
+  xml: string,
+  root: XmlNode,
+  block: XmlNode,
+  missing: string[],
+  comments: readonly XmlComment[],
+): TextEdit[] {
+  const compare = new Intl.Collator(undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  }).compare;
+  const names = missing.sort(compare);
+  const blockComments = comments.filter(
+    comment => comment.start > block.nameEnd && comment.end < block.end,
+  );
+  let commentIndex = 0;
+  const entries = manifestPolicyReferences(block).map(({ node, text }) => {
+    let start = node.start;
+    while (blockComments[commentIndex]?.end <= node.start) commentIndex++;
+    // Keep an immediately preceding comment or suppression with its policy.
+    for (let index = commentIndex - 1; index >= 0; index--) {
+      const comment = blockComments[index];
+      if (
+        indentationAt(xml, comment.start) === undefined ||
+        !/^[ \t]*\r?\n[ \t]*$/.test(xml.slice(comment.end, start))
+      )
+        break;
+      start = comment.start;
+    }
+    return {
+      name: text.value,
+      start,
+      end: node.end,
+      text: xml.slice(start, node.end),
+    };
+  });
+  const sorted = [...entries].sort((a, b) => compare(a.name, b.name));
+  const newline = xml.includes('\r\n') ? '\r\n' : '\n';
+  const edits: TextEdit[] = [];
+  let next = 0;
+  for (const [index, slot] of entries.entries()) {
+    const entry = sorted[index];
+    const indent = indentationAt(xml, slot.start);
+    const separator = indent === undefined ? '' : newline + indent;
+    const contents: string[] = [];
+    while (next < names.length && compare(names[next], entry.name) < 0) {
+      contents.push(`<Policy>${names[next++]}</Policy>`);
+    }
+    contents.push(entry.text);
+    const text = contents.join(separator);
+    if (text !== slot.text)
+      edits.push({ start: slot.start, end: slot.end, text });
+  }
+  if (next < names.length) {
+    edits.push(insertPolicyReferences(xml, root, block, names.slice(next)));
+  }
+  return edits;
+}
+
+/** Appends entries after the last policy reference. */
 function insertPolicyReferences(
   xml: string,
   root: XmlNode,

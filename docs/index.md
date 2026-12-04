@@ -162,7 +162,7 @@ Use the light bulb or **Ctrl+.** on a diagnostic:
 Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifest to update the list in one edit:
 
 - **Remove all stale policy references** removes entries whose XML file is missing from `policies/`.
-- **Add all missing policy references** adds the file names of policies that are absent from the list. Existing entries and comments stay in place.
+- **Add all missing policy references** adds the file names of policies that are absent from the list and sorts the full list by name. Comments directly above an entry move with that entry.
 
 ## Navigation
 
