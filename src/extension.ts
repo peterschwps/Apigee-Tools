@@ -30,6 +30,8 @@ type Published = { version: number; issues: LintIssue[] };
 const setting = 'apigeeTools';
 const diagnosticSource = 'Apigee Tools';
 const delayMs = 250;
+// Git writes conflict delimiters at the start of a line.
+const mergeConflictMarker = /^(?:<{7,}|\|{7,}|>{7,})(?:[ \t][^\r\n]*)?\r?$/m;
 const xmlFiles: vscode.DocumentSelector = { language: 'xml', scheme: 'file' };
 const completionTriggers = ['<', ' ', '=', '"', "'", '>'];
 
@@ -99,14 +101,14 @@ export function activate(context: vscode.ExtensionContext): void {
       clear(document.uri);
       return;
     }
+    const xml = document.getText();
+    if (mergeConflictMarker.test(xml)) {
+      clear(document.uri);
+      return;
+    }
     const ignored = new Set(settings(document).get<string[]>('ignore', []));
     const version = document.version;
-    const issues = await lintFile(
-      document.getText(),
-      document.uri.fsPath,
-      specs,
-      ignored,
-    );
+    const issues = await lintFile(xml, document.uri.fsPath, specs, ignored);
 
     // Discard the result if the document changed, closed, or became excluded
     // while bundle files were read

@@ -8,6 +8,8 @@ Install **Apigee Tools** from the [Visual Studio Marketplace](https://marketplac
 
 ## Diagnostics
 
+VS Code pauses Apigee Tools diagnostics in files with Git merge conflict markers and resumes them as soon as the markers are gone. The CLI continues to validate the XML on disk.
+
 | ID | Meaning |
 | --- | --- |
 | AX001 | XML syntax error |
