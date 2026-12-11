@@ -169,22 +169,22 @@ export async function manifestPolicyFixes(
   const files = await policyFileNames(path.dirname(filePath));
   if (!files) return [];
   const references = root.children.flatMap(manifestPolicyReferences);
-  const stale = references.filter(({ text }) => !files.has(text.value));
+  const orphaned = references.filter(({ text }) => !files.has(text.value));
   const listed = new Set(references.map(({ text }) => text.value));
   const missing = [...files].filter(
     name =>
       referencePattern.test(name) && name === name.trim() && !listed.has(name),
   );
   const fixes: { title: string; edits: TextEdit[] }[] = [];
-  if (stale.length) {
+  if (orphaned.length) {
     fixes.push({
-      title: 'Remove all stale policy references',
-      edits: stale.map(({ node }) => removeElementEdit(xml, node)),
+      title: 'Remove orphaned references',
+      edits: orphaned.map(({ node }) => removeElementEdit(xml, node)),
     });
   }
   if (missing.length) {
     fixes.push({
-      title: 'Add all missing policy references',
+      title: 'Add missing policies',
       edits: sortedPolicyEdits(xml, root, block, missing, comments),
     });
   }
