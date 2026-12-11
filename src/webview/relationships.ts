@@ -14,6 +14,7 @@ import type {
 } from '../protocol';
 import {
   checking,
+  progress,
   signs,
   statuses,
   statusIcon,
@@ -106,13 +107,7 @@ export function relationshipsTab(
   actions: RelationshipActions,
 ): TemplateResult {
   if (!data || data.organization !== snapshot.organization) {
-    return html`
-      <div class="page">
-        <div class="loading" role="status">
-          <vscode-progress-ring></vscode-progress-ring>Loading relationships…
-        </div>
-      </div>
-    `;
+    return html`<div class="page">${progress('Loading relationships…')}</div>`;
   }
   const prepared = prepare(data, snapshot.rows, state);
   const rows = new Map(
@@ -170,8 +165,8 @@ export function relationshipsTab(
           ? html`<p class="muted" role="status">
               ${
                 state.missingKey
-                  ? 'No app found for this API key.'
-                  : 'No matches. Press Enter to search for an exact API key.'
+                  ? 'No app with this API key.'
+                  : 'No matches. Press Enter to look up an API key.'
               }
             </p>`
           : nothing
@@ -443,7 +438,7 @@ function side(
                 </li>`;
               })}
             </ul>`
-          : html`<p class="muted">Nothing matches.</p>`
+          : nothing
       }
     `;
   }
@@ -476,7 +471,7 @@ function side(
               </ul>
             `,
           )
-        : html`<p class="muted">Nothing needs attention.</p>`
+        : html`<p class="muted">No findings.</p>`
     }
     <p class="muted hint">Choose a node to see what it uses and who uses it.</p>
   `;
@@ -736,7 +731,7 @@ function keysView(
             : 'Never expires',
           products.length
             ? `API products: ${products.join(', ')}`
-            : 'No API products linked',
+            : 'No API products',
         ].filter(Boolean);
         return html`<li>
           ${statusWithTooltip(signs[state.sign], state.label)}

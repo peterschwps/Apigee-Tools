@@ -160,13 +160,13 @@ test('network failures name the host and, if known, their cause', async t => {
     throw new TypeError('fetch failed', { cause });
   });
   await assert.rejects(client().organization('acme'), {
-    message: 'Cannot reach apigee.googleapis.com.',
+    message: 'Could not reach apigee.googleapis.com.',
     hint: /network connection/,
   });
   cause = new Error('unable to get local issuer certificate');
   await assert.rejects(client().organization('acme'), {
     message:
-      'Cannot reach apigee.googleapis.com (unable to get local issuer certificate).',
+      'Could not reach apigee.googleapis.com (unable to get local issuer certificate).',
   });
 });
 
@@ -415,7 +415,7 @@ test('a connection that drops while the body arrives is a network failure', asyn
       ),
   );
   await assert.rejects(client().organization('acme'), {
-    message: /^Cannot reach apigee\.googleapis\.com/,
+    message: /^Could not reach apigee\.googleapis\.com/,
   });
 });
 

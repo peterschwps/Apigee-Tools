@@ -79,16 +79,16 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
             <a
               class="icon-button"
               href=${consoleUrl(snapshot.overview.projectId, row)}
-              data-tooltip="Open in the Apigee console"
-              aria-label="Open in the Apigee console"
+              data-tooltip="Open in Apigee Console"
+              aria-label="Open in Apigee Console"
               ><vscode-icon name="link-external"></vscode-icon
             ></a>
             ${
               bundles?.length === 1
                 ? html`<button
                     class="icon-button"
-                    data-tooltip="Open the local bundle"
-                    aria-label="Open the local bundle"
+                    data-tooltip="Open Local Bundle"
+                    aria-label="Open Local Bundle"
                     @click=${() =>
                       actions.send({
                         type: 'openBundle',
@@ -161,15 +161,15 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
 
 /** The paths of the bundles of this name in the workspace. */
 function local(bundles: LocalBundle[] | undefined) {
-  if (!bundles) return html`<p class="muted">Scanning the workspace…</p>`;
-  if (!bundles.length) return html`<p class="muted">Not in this workspace</p>`;
+  if (!bundles) return html`<p class="muted">Scanning workspace…</p>`;
+  if (!bundles.length) return html`<p class="muted">Not in the workspace.</p>`;
   return html`
     ${bundles.map(bundle => html`<p class="path">${bundle.path}</p>`)}
     ${
       bundles.length > 1
         ? html`<div class="finding">
-            ${statusIcon(comparisons.unknown)} Name used by several bundles, not
-            compared
+            ${statusIcon(comparisons.unknown)} Not compared: several bundles
+            share this name
           </div>`
         : nothing
     }
@@ -211,7 +211,7 @@ function proxyType(row: Row): string | undefined {
 function messages(problems: (readonly [string, Cell])[]) {
   return html`
     <section class="card">
-      <div class="card-head"><h3>Errors and Warnings</h3></div>
+      <div class="card-head"><h3>Problems</h3></div>
       <ul class="problems">
         ${problems.map(([environment, cell]) => {
           const status = statuses[statusOf(cell)];

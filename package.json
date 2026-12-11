@@ -63,7 +63,7 @@
         "apigeeTools.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable Apigee X XML diagnostics and completions."
+          "description": "Whether to show XML diagnostics and completions."
         },
         "apigeeTools.exclude": {
           "type": "array",
@@ -71,7 +71,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Glob patterns for Apigee X XML files to exclude."
+          "description": "Glob patterns of XML files and bundles to exclude from linting and the dashboard."
         },
         "apigeeTools.ignore": {
           "type": "array",

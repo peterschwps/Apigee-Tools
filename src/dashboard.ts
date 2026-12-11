@@ -201,7 +201,7 @@ export function registerDashboard(
   );
   statusItem.name = 'Apigee Tools Dashboard';
   statusItem.text = '$(dashboard) Apigee';
-  statusItem.tooltip = 'Open the Apigee Tools dashboard';
+  statusItem.tooltip = 'Open Dashboard';
   statusItem.command = 'apigeeTools.openDashboard';
 
   // Show the entry only where it is useful: in workspaces with bundles
@@ -580,7 +580,7 @@ export function registerDashboard(
           }
         } catch (error) {
           void vscode.window.showErrorMessage(
-            `Opening ${bundle?.name} failed: ${messageOf(error)}`,
+            `Could not open ${bundle?.name}: ${messageOf(error)}`,
           );
         }
         break;
@@ -728,7 +728,7 @@ export function registerDashboard(
       if (ambiguous.length) {
         notes.push({
           tone: 'warning',
-          text: `Several bundles in the workspace are named ${ambiguous.map(row => `"${row.name}"`).join(', ')}, so they are not compared. Exclude the extra copies with apigeeTools.exclude.`,
+          text: `Several bundles in the workspace are named ${ambiguous.map(row => row.name).join(', ')}, so they are not compared. Exclude the extra copies with apigeeTools.exclude.`,
         });
       }
       snapshot = {
@@ -847,7 +847,7 @@ export function registerDashboard(
         if (!controller.signal.aborted) {
           notes.push({
             tone: 'warning',
-            text: `Loading environment "${environment}" failed: ${messageOf(error)}`,
+            text: `The deployments of ${environment} could not be read: ${messageOf(error)}`,
           });
         }
       } finally {
@@ -936,7 +936,7 @@ export function registerDashboard(
     if (stopped) {
       notes.push({
         tone: 'warning',
-        text: `Status checks stopped: ${stopped.message} ${stopped.hint ?? ''}`.trim(),
+        text: `Checking the statuses stopped: ${stopped.message} ${stopped.hint ?? ''}`.trim(),
       });
     } else if (failed) {
       const hint =
@@ -945,7 +945,7 @@ export function registerDashboard(
           : '';
       notes.push({
         tone: 'warning',
-        text: `Status could not be checked for ${failed} deployments: ${messageOf(firstFailure)}${hint}`.trim(),
+        text: `The status of ${failed} ${failed === 1 ? 'deployment' : 'deployments'} could not be checked: ${messageOf(firstFailure)}${hint}`.trim(),
       });
     }
   }
@@ -987,7 +987,7 @@ export function registerDashboard(
             );
             notes.push({
               tone: 'warning',
-              text: `Status of "${name}" in ${environment} could not be checked: ${messageOf(error)}`,
+              text: `The status of ${name} in ${environment} could not be checked: ${messageOf(error)}`,
             });
           }
         }),
@@ -1043,14 +1043,11 @@ export function registerDashboard(
           controller.abort();
           return undefined;
         }
-        host.log.warn(
-          `Reading ${what.toLowerCase()} failed:`,
-          messageOf(error),
-        );
+        host.log.warn(`Reading the ${what} failed:`, messageOf(error));
         const hint = error instanceof ApigeeError ? (error.hint ?? '') : '';
         notes.push({
           tone: 'warning',
-          text: `${what} could not be read: ${messageOf(error)} ${hint}`.trim(),
+          text: `The ${what} could not be read: ${messageOf(error)} ${hint}`.trim(),
         });
         return undefined;
       }
@@ -1063,10 +1060,10 @@ export function registerDashboard(
       });
       const [products, developers, apps, hooks] = await Promise.all([
         settle('API products', client.products(organization)),
-        settle('Developers', client.developers(organization)),
-        settle('Apps', client.apps(organization)),
+        settle('developers', client.developers(organization)),
+        settle('apps', client.apps(organization)),
         settle(
-          'Flow hooks',
+          'flow hooks',
           loadFlowHooks(
             client,
             organization,
@@ -1076,7 +1073,7 @@ export function registerDashboard(
       ]);
       // Organizations without app groups never read them
       const appGroups = apps?.some(app => app.appGroup)
-        ? await settle('App groups', client.appGroups(organization))
+        ? await settle('app groups', client.appGroups(organization))
         : undefined;
       if (relationshipsLoading !== controller) return;
       if (developers?.length === 1000) {
@@ -1109,7 +1106,7 @@ export function registerDashboard(
         host.log.warn('Loading the relationships failed:', messageOf(error));
         notes.push({
           tone: 'warning',
-          text: `Loading the relationships failed: ${messageOf(error)}`,
+          text: `The relationships could not be read: ${messageOf(error)}`,
         });
       }
     } finally {
@@ -1207,7 +1204,7 @@ export function registerDashboard(
     if (failed) {
       notes.push({
         tone: 'warning',
-        text: `The shared flow calls of ${failed} revisions could not be read: ${messageOf(firstFailure)}`,
+        text: `The shared flow calls of ${failed} ${failed === 1 ? 'revision' : 'revisions'} could not be read: ${messageOf(firstFailure)}`,
       });
     }
     if (unread && !stopped) {
@@ -1271,7 +1268,7 @@ export function registerDashboard(
     if (failed.length) {
       notes.push({
         tone: 'warning',
-        text: `Differences from the local bundle could not be checked for ${failed.map(name => `"${name}"`).join(', ')}: ${messageOf(firstFailure)}`,
+        text: `The differences of ${failed.join(', ')} from the workspace could not be checked: ${messageOf(firstFailure)}`,
       });
     }
   }
@@ -1360,7 +1357,7 @@ export function registerDashboard(
       );
       if (!changed.length && !added.length && !removed.length) {
         void vscode.window.showInformationMessage(
-          `Revision ${cell.revision} of ${name} in ${environment} matches the local bundle.`,
+          `Revision ${cell.revision} of ${name} in ${environment} matches the workspace.`,
         );
         return;
       }
@@ -1372,7 +1369,7 @@ export function registerDashboard(
         );
       await vscode.commands.executeCommand(
         'vscode.changes',
-        `${name}: revision ${cell.revision} in ${environment} ↔ local`,
+        `${name}: Revision ${cell.revision} in ${environment} ↔ Workspace`,
         [
           ...changed.map(file => [
             localUri(file),
@@ -1385,7 +1382,7 @@ export function registerDashboard(
       );
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Comparing ${name} with the local bundle failed: ${messageOf(error)}`,
+        `Could not compare ${name} with the workspace: ${messageOf(error)}`,
       );
     }
   }
@@ -1430,7 +1427,7 @@ export function registerDashboard(
         args,
       );
       const terminal = vscode.window.createTerminal({
-        name: 'GCloud sign-in',
+        name: 'GCloud Sign-In',
         cwd: homedir(),
         shellPath: invocation.shell
           ? (process.env.ComSpec ?? 'cmd.exe')
@@ -1442,7 +1439,7 @@ export function registerDashboard(
       terminal.show();
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Signing in with GCloud failed: ${messageOf(error)}`,
+        `Could not start the GCloud sign-in: ${messageOf(error)}`,
       );
     }
   }
@@ -1557,7 +1554,7 @@ function problemOf(error: unknown): Problem {
     return {
       reason: 'signedOut',
       message: 'GCloud is not signed in.',
-      hint: 'Sign in with gcloud auth login, then try again.',
+      hint: 'Sign in with gcloud auth login, then refresh.',
     };
   }
   return {

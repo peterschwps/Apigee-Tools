@@ -27,6 +27,7 @@ import type {
 import {
   comparisons,
   deployments,
+  progress,
   signs,
   statuses,
   statusIcon,
@@ -518,7 +519,7 @@ class ApigeeDashboard extends LitElement {
     const snapshot = this.snapshot;
     return html`
       ${this.header(snapshot)}
-      ${snapshot ? this.body(snapshot) : progress('Starting…')}
+      ${snapshot ? this.body(snapshot) : progress('Loading…')}
       <div class="tooltip" aria-hidden="true" hidden></div>
     `;
   }
@@ -697,7 +698,7 @@ class ApigeeDashboard extends LitElement {
         organization && rows
           ? this.tabs({ ...snapshot, overview: organization, rows })
           : snapshot.loading
-            ? progress('Loading from the Apigee API…')
+            ? progress('Loading deployments…')
             : nothing
       }
     `;
@@ -1081,7 +1082,7 @@ class ApigeeFlow extends LitElement {
   override render() {
     const flow = this.flow;
     if (!flow) {
-      return html`${progress('Reading the bundle…')}
+      return html`${progress('Reading bundle…')}
         <div class="tooltip" aria-hidden="true" hidden></div>`;
     }
     return html`
@@ -1246,7 +1247,7 @@ class ApigeeFlow extends LitElement {
             </button>
           </p>`,
           undeployed: html`<p class="muted">
-            Not deployed in ${flow.organization}
+            Not deployed in ${flow.organization}.
           </p>`,
         }[flow.environments]
       }
@@ -1286,19 +1287,19 @@ function notice(
 
 /** A problem with the actions that help with its reason. */
 function problemNotice(problem: Problem) {
-  const retry = button('Try again', { type: 'refresh' }, true);
+  const retry = button('Try Again', { type: 'refresh' }, true);
   const pathSetting = html`
     <button class="link" @click=${() => send({ type: 'settings' })}>
-      Set the GCloud path
+      Set GCloud Path
     </button>
   `;
   const actions = {
     gcloudMissing: html`
-      <a href=${installUrl}>Install the Google Cloud CLI</a>
+      <a href=${installUrl}>Install Google Cloud CLI</a>
       ${pathSetting} ${retry}
     `,
     gcloudFailed: html`${pathSetting} ${retry}`,
-    signedOut: html`${button('Sign in with GCloud', { type: 'signIn' })}${retry}`,
+    signedOut: html`${button('Sign In with GCloud', { type: 'signIn' })}${retry}`,
     noOrganization: retry,
     api: retry,
   }[problem.reason];
@@ -1317,14 +1318,6 @@ function button(label: string, message: WebviewMessage, secondary = false) {
       @keydown=${keepScroll}
       >${label}</vscode-button
     >
-  `;
-}
-
-function progress(text: string) {
-  return html`
-    <div class="loading" role="status">
-      <vscode-progress-ring></vscode-progress-ring>${text}
-    </div>
   `;
 }
 

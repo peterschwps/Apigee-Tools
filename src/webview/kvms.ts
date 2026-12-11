@@ -522,7 +522,7 @@ function entryTable(
     (a, b) => order * a.name.localeCompare(b.name),
   );
   const reverse =
-    view.kvmSort === 'desc' ? 'Sort ascending' : 'Sort descending';
+    view.kvmSort === 'desc' ? 'Sort Ascending' : 'Sort Descending';
   // The filter offers the formats that the map holds
   const present = Object.fromEntries(
     (Object.keys(formats) as ValueFormat[])

@@ -654,7 +654,7 @@ test('the model notes what it cannot read', () => {
   assert.deepEqual(flowModel(files({}), 'sharedflows').notes, [
     {
       tone: 'warning',
-      text: 'This bundle has no shared flow, so there is no flow to show.',
+      text: 'This bundle has no shared flow.',
     },
   ]);
 });

@@ -154,7 +154,7 @@ const endpointPattern =
   /^https:\/\/(?:(?:[a-z0-9-]+-)?apigee\.googleapis\.com|apigee\.[a-z0-9-]+\.rep\.googleapis\.com)\/?$/;
 
 const hints: Readonly<Record<number, string>> = {
-  401: 'Sign in again with gcloud auth login, then refresh.',
+  401: 'Sign in with gcloud auth login, then refresh.',
   403: 'Reading Apigee needs a role such as Apigee Read-only Admin (roles/apigee.readOnlyAdmin).',
   429: 'The Apigee API quota is used up for the moment. Try again in a minute.',
 };
@@ -278,7 +278,7 @@ export function apigeeClient(
     // The cause tells a refused connection from a certificate problem
     const cause = (error as { cause?: { message?: string } }).cause?.message;
     return new ApigeeError(
-      `Cannot reach ${new URL(url).host}${cause ? ` (${cause})` : ''}.`,
+      `Could not reach ${new URL(url).host}${cause ? ` (${cause})` : ''}.`,
       undefined,
       hint,
     );

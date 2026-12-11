@@ -250,16 +250,10 @@ export function buildGraph(
   for (const node of nodes.values()) {
     if (node.column === 'products' && node.product) {
       if (!incoming.has(node.id)) {
-        node.findings.push({
-          tone: 'info',
-          text: 'No API keys are associated with this product',
-        });
+        node.findings.push({ tone: 'info', text: 'No API keys' });
       }
       if (!outgoing.has(node.id)) {
-        node.findings.push({
-          tone: 'info',
-          text: 'This product lists no API proxies',
-        });
+        node.findings.push({ tone: 'info', text: 'No API proxies' });
       }
     }
     if (
@@ -268,7 +262,7 @@ export function buildGraph(
       data.products &&
       !incoming.has(node.id)
     ) {
-      node.findings.push({ tone: 'info', text: 'No API products linked' });
+      node.findings.push({ tone: 'info', text: 'No API products' });
     }
   }
   return { nodes, edges, outgoing, incoming };
@@ -439,9 +433,7 @@ function appState(
   const revoked = app.status === 'revoked';
   const findings: Finding[] = [
     ...(revoked ? [{ tone: 'error' as const, text: 'App revoked' }] : []),
-    ...(keys.length
-      ? []
-      : [{ tone: 'info' as const, text: 'Has no API keys' }]),
+    ...(keys.length ? [] : [{ tone: 'info' as const, text: 'No API keys' }]),
     ...keys.flatMap((key, index) =>
       key.findings.map((finding): Finding => ({
         tone: replaced[index] ? 'info' : finding.tone,

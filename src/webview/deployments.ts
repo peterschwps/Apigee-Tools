@@ -66,6 +66,12 @@ export const kindLabels: Readonly<Record<Kind, string>> = {
   sharedflows: 'Shared Flow',
 };
 
+/** The plural nouns of the empty table messages, one per kind. */
+const emptyNouns: Readonly<Record<Kind, string>> = {
+  apis: 'API proxies',
+  sharedflows: 'shared flows',
+};
+
 const tabs: [Kind, string][] = [
   ['apis', 'API Proxies'],
   ['sharedflows', 'Shared Flows'],
@@ -98,7 +104,7 @@ export const statuses: Readonly<Record<StatusKey, StatusInfo>> = {
   failed: { label: 'Failed', ...signs.error },
   deploying: { label: 'Deploying', ...signs.busy },
   unknown: { label: 'Unknown', ...signs.unknown },
-  none: { label: 'Not deployed', ...signs.none },
+  none: { label: 'Not Deployed', ...signs.none },
 };
 
 export const comparisons: Readonly<Record<ComparisonKey, StatusInfo>> = {
@@ -113,9 +119,9 @@ export const comparisons: Readonly<Record<ComparisonKey, StatusInfo>> = {
     ...signs.differs,
   },
   // A comparison that failed needs attention, unlike an unknown status
-  unknown: { label: 'Not compared', ...signs.warning },
+  unknown: { label: 'Not Compared', ...signs.warning },
   absent: {
-    label: 'Not in workspace',
+    label: 'Not in Workspace',
     tooltip: 'Not in the workspace',
     ...signs.none,
   },
@@ -176,6 +182,15 @@ export function statusIcon(status: Sign) {
     name=${status.icon}
     class="tone-${status.tone}"
   ></vscode-icon>`;
+}
+
+/** A progress ring with what is loading, which screen readers announce. */
+export function progress(text: string) {
+  return html`
+    <div class="loading" role="status">
+      <vscode-progress-ring></vscode-progress-ring>${text}
+    </div>
+  `;
 }
 
 /** A cell with the icon of a state, which its tooltip names. */
@@ -296,9 +311,7 @@ export function deployments(
         ${
           environment
             ? kindTabs(snapshot, shown, view, actions)
-            : html`<p class="muted">
-                This organization has no environments yet.
-              </p>`
+            : html`<p class="muted">No environments.</p>`
         }
       </section>
     </div>
@@ -340,7 +353,7 @@ export function columnFilter<Key extends string>(
   `;
   const tooltip = selected.length
     ? `${column}: ${selected.map(key => options[key].label).join(', ')}`
-    : `Filter by ${column.toLowerCase()}`;
+    : `Filter by ${column}`;
   return html`
     <button
       class="icon-button ${selected.length ? 'active' : ''}"
@@ -359,7 +372,7 @@ export function columnFilter<Key extends string>(
       class="menu"
       popover
       role="menu"
-      aria-label=${`Filter by ${column.toLowerCase()}`}
+      aria-label=${`Filter by ${column}`}
       @beforetoggle=${placeMenu}
       @toggle=${focusOnToggle}
       @keydown=${moveInMenu}
@@ -484,7 +497,7 @@ function table(
   const { environment } = view;
   const order = view.sort === 'desc' ? -1 : 1;
   const sorted = [...rows].sort((a, b) => order * a.name.localeCompare(b.name));
-  const reverse = view.sort === 'desc' ? 'Sort ascending' : 'Sort descending';
+  const reverse = view.sort === 'desc' ? 'Sort Ascending' : 'Sort Descending';
   return html`
     <div class="table-scroll">
       <table class="deployments">
@@ -553,8 +566,8 @@ function table(
                     <td class="empty" colspan="4">
                       ${
                         snapshot.rows.some(row => row.kind === kind)
-                          ? 'No results match the current filters.'
-                          : 'None in this organization yet.'
+                          ? `No matching ${emptyNouns[kind]}.`
+                          : `No ${emptyNouns[kind]}.`
                       }
                     </td>
                   </tr>
