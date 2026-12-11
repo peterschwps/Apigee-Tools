@@ -199,6 +199,7 @@ test('the lineage of a proxy holds its consumers and shared flows, not its sibli
 test('the search finds names, emails, key hints, and attributes', () => {
   const graph = buildGraph(data, rows, 'eval', now);
   assert.deepEqual(search(graph, 'tier=gold'), ['apps:a2']);
+  assert.deepEqual(search(graph, 'tier = "Gold"'), ['apps:a2']);
   assert.deepEqual(search(graph, 'MOBILE@'), ['owners:developer/d3']);
   assert.deepEqual(search(graph, '77qd'), ['apps:a3']);
   assert.deepEqual(search(graph, '  '), []);

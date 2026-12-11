@@ -340,7 +340,15 @@ export function registerKvmFiles(
       if (!ref) throw vscode.FileSystemError.FileNotFound(uri);
       const state = known.get(uri.toString());
       if (state?.pending) return new Uint8Array();
-      return Buffer.from((await read(uri, ref)).value ?? '', 'utf8');
+      const value = (await read(uri, ref)).value ?? '';
+      // JSON and XML open formatted, unless the setting says otherwise;
+      // saving makes them compact again
+      const formatted = vscode.workspace
+        .getConfiguration('apigeeTools')
+        .get<boolean>('formatKVMValues', true)
+        ? formatValue(value)
+        : undefined;
+      return Buffer.from(formatted ?? value, 'utf8');
     },
     writeFile: write,
     delete: uri => {

@@ -101,6 +101,11 @@
           },
           "default": [],
           "markdownDescription": "Environments, such as `prod`, in which saving a key value map entry asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment."
+        },
+        "apigeeTools.formatKVMValues": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether key value map entries with JSON or XML open formatted. They are always saved without the whitespace between tokens and tags."
         }
       }
     },

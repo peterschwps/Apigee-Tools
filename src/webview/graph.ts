@@ -268,9 +268,17 @@ export function buildGraph(
   return { nodes, edges, outgoing, incoming };
 }
 
-/** Returns the nodes whose name, email, attributes, or key hints contain a text. */
+/**
+ * Returns the nodes whose name, email, attributes, or key hints contain a
+ * text, ignoring case. An attribute's value may be quoted, as in
+ * description="A test", and spaces around the equals sign do not count.
+ */
 export function search(graph: Graph, query: string): string[] {
-  const text = query.trim().toLowerCase();
+  const text = query
+    .trim()
+    .replace(/^([^=\s]+)\s*=\s*/, '$1=')
+    .replace(/^([^=]+=)(["'])(.*)\2$/, '$1$3')
+    .toLowerCase();
   if (!text) return [];
   return [...graph.nodes.values()]
     .filter(node => node.terms.some(term => term.includes(text)))

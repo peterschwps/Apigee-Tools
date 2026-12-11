@@ -127,7 +127,7 @@ export function relationshipsTab(
     <div class="page">
       <div class="toolbar">
         <vscode-textfield
-          placeholder="Search by name, email, attribute=value, or API key"
+          placeholder="Name, email, key, or attr=value"
           .label=${'Search the relationships'}
           .value=${state.query}
           @input=${(event: Event) =>

@@ -519,11 +519,11 @@ const tests: [string, () => Promise<void>][] = [
             item => item.document.uri.toString() === uri.toString(),
           ),
         );
-        assert.equal(editor.document.getText(), stored);
-
-        // Formatted for reading, changed, and saved without the whitespace
-        await vscode.commands.executeCommand('apigeeTools.formatValue', uri);
+        // Opened formatted for reading, changed, and saved without the
+        // whitespace; Format Value leaves a formatted value as it is
         const formatted = editor.document.getText();
+        await vscode.commands.executeCommand('apigeeTools.formatValue', uri);
+        assert.equal(editor.document.getText(), formatted);
         assert.match(formatted, /^\{\n\s+"limits": \{\n/);
         const at = formatted.indexOf('50');
         await editor.edit(edit =>

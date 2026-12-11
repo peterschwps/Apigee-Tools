@@ -246,7 +246,7 @@ The tab follows the environment chosen at the top. Proxies and shared flows show
 
 Choose a node to see only its chain: everything it uses and everything that uses it. A panel shows its details, its neighbors, and what keeps the chain from working; for an app, also its API keys. To keep a chain in view while you look at its nodes, right-click a node and choose **Pin**: choosing other nodes then changes only the panel, until **Unpin** in the menu of the pinned node or **Show All**. **Show All** shows everything again, and so does Escape in the graph while no chain is pinned; without a choice, the panel lists the findings of all columns. Each column is one Tab stop: the up and down arrows move within it, the left and right arrows to a connected node. In the details of a proxy or shared flow, **Show in Relationships** opens its chain.
 
-Search by name, email, attribute as `name=value`, such as `tier=gold`, or the last characters of an API key, which finds its app. If nothing matches, Enter looks up the text as a full API key and chooses its app. The details of an app list its keys by their last four characters, each with its state and a button that copies the full key.
+Search by name, email, attribute as `name=value`, such as `tier=gold` or `description="A test"`, ignoring case, or the last characters of an API key, which finds its app. If nothing matches, Enter looks up the text as a full API key and chooses its app. The details of an app list its keys by their last four characters, each with its state and a button that copies the full key.
 
 A dashed line in the warning color leads from an app to an API product that its keys wait for approval of, a dotted line in the error color to one that no working key of the app may use. For a chosen chain or a search, plain dashed lines lead from its proxies to the shared flows of the environment's flow hooks.
 
@@ -262,7 +262,7 @@ The format is recognized from the value: JSON, a key set (JWKS), XML, a certific
 
 A map created with masked values never returns them: its entries show dots and cannot be opened. **Replace Value** in the context menu of an entry opens an empty editor, and saving replaces the value.
 
-**Editing:** a name opens the value in an editor beside the dashboard, as it is stored. **Format Value** in the editor's title bar formats JSON and XML; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written. Saving writes the value to Apigee, also when VS Code saves automatically:
+**Editing:** a name opens the value in an editor beside the dashboard; JSON and XML open formatted, unless `apigeeTools.formatKVMValues` is off. **Format Value** in the editor's title bar formats them again after a paste; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written. Saving writes the value to Apigee, also when VS Code saves automatically:
 
 - JSON and XML are saved without the whitespace between tokens and tags; XML that declares `xml:space="preserve"` stays as it is.
 - PEM blocks are saved without indentation, and line breaks at the end of any value are removed.
@@ -286,6 +286,7 @@ A map created with masked values never returns them: its entries show dots and c
 | --- | --- |
 | `apigeeTools.gcloudPath` | Optional path to the CLI executable: `gcloud.cmd` on Windows, `gcloud` on macOS/Linux. Leave empty to detect it on the extension host's `PATH`.  |
 | `apigeeTools.gcloudConfiguration` | A named GCloud configuration, such as one per customer, instead of the active one. |
+| `apigeeTools.formatKVMValues` | Whether key value map entries with JSON or XML open formatted. |
 | `apigeeTools.protectedEnvironments` | Environments, such as `prod`, in which saving a key value map entry asks first. |
 
 The dashboard and sign-in action resolve the CLI from `PATH` unless an explicit path is set. Restart VS Code after changing `PATH`. In WSL, SSH, or Dev Containers, the CLI must be available where the extension runs.

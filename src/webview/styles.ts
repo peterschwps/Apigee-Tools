@@ -439,8 +439,10 @@ export const styles = css`
     font-weight: 600;
   }
 
-  tbody th {
-    font-weight: normal;
+  /* Lighter than the column names, so the header stands apart */
+  tbody th,
+  tbody td {
+    font-weight: 350;
   }
 
   tbody tr:last-child > * {
