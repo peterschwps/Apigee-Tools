@@ -131,6 +131,7 @@ class ApigeeDashboard extends LitElement {
     copiedKey: { state: true },
     roving: { state: true },
     kvm: { state: true },
+    kvmTimedOut: { state: true },
   };
 
   static override styles = styles;
@@ -145,11 +146,13 @@ class ApigeeDashboard extends LitElement {
   declare copiedKey: KeyRef | undefined;
   declare roving: Partial<Record<Column, string>>;
   declare kvm: KvmState | undefined;
+  declare kvmTimedOut: boolean;
 
   /** Whether the Relationships tab asked the host for its data. */
   private relationshipsRequested = false;
   /** The organization and environment whose key value maps were asked for. */
   private kvmRequested = '';
+  private kvmRequestTimer?: ReturnType<typeof setTimeout>;
   /** The map that the host last asked to choose, chosen once. */
   private kvmFocus = '';
   private copiedKeyTimer?: ReturnType<typeof setTimeout>;
@@ -322,6 +325,14 @@ class ApigeeDashboard extends LitElement {
         }, 900);
       } else if (message?.type === 'kvm') {
         this.kvm = message.kvm;
+        if (
+          !message.kvm.loading &&
+          this.kvmRequested ===
+            `${message.kvm.organization}/${message.kvm.environment}`
+        ) {
+          clearTimeout(this.kvmRequestTimer);
+          this.kvmTimedOut = false;
+        }
         // A map just created is chosen once
         const focus = message.kvm.focus;
         if (focus && focus !== this.kvmFocus) {
@@ -331,12 +342,36 @@ class ApigeeDashboard extends LitElement {
       } else if (message?.type === 'snapshot') {
         if (message.snapshot.organization !== this.snapshot?.organization) {
           this.copiedKey = undefined;
+          this.kvmRequested = '';
+          this.kvm = undefined;
+          clearTimeout(this.kvmRequestTimer);
+          this.kvmTimedOut = false;
         }
         this.snapshot = message.snapshot;
       }
     });
     ignoreRepeats(this);
     send({ type: 'ready', environment: this.view.environment });
+  }
+
+  private requestKvm(
+    organization: string,
+    environment: string,
+    reload = false,
+  ): void {
+    this.kvmRequested = `${organization}/${environment}`;
+    this.kvmTimedOut = false;
+    clearTimeout(this.kvmRequestTimer);
+    this.kvmRequestTimer = setTimeout(() => {
+      this.kvmTimedOut = true;
+    }, 60_000);
+    send({
+      type: 'kvm',
+      organization,
+      environment,
+      ...(this.view.kvmMap && { map: this.view.kvmMap }),
+      ...(reload && { reload }),
+    });
   }
 
   /** Sets up the tooltips once the shadow root exists. */
@@ -413,13 +448,7 @@ class ApigeeDashboard extends LitElement {
       const environment = this.effectiveView(this.snapshot).environment;
       const requested = `${organization}/${environment}`;
       if (environment && this.kvmRequested !== requested) {
-        this.kvmRequested = requested;
-        send({
-          type: 'kvm',
-          organization,
-          environment,
-          ...(this.view.kvmMap && { map: this.view.kvmMap }),
-        });
+        this.requestKvm(organization, environment);
       }
     }
     if (this.focusNext) {
@@ -597,9 +626,16 @@ class ApigeeDashboard extends LitElement {
       this.relationships.organization === snapshot.organization
         ? this.relationships.notes
         : [];
+    const kvmNotes =
+      this.view.tab === kvmIndex &&
+      this.kvm &&
+      this.kvm.organization === snapshot.organization &&
+      this.kvm.environment === this.effectiveView(snapshot).environment
+        ? this.kvm.notes
+        : [];
     const messages = [
       snapshot.problem ? problemNotice(snapshot.problem) : undefined,
-      ...[...(snapshot.notes ?? []), ...relationshipNotes]
+      ...[...(snapshot.notes ?? []), ...relationshipNotes, ...kvmNotes]
         .filter(note => !this.view.dismissed.includes(note.text))
         .map(note =>
           notice(
@@ -625,6 +661,12 @@ class ApigeeDashboard extends LitElement {
   }
 
   private tabs(snapshot: Loaded) {
+    const { organization } = snapshot;
+    const view = this.effectiveView(snapshot);
+    const retryKvm =
+      this.kvmTimedOut && organization
+        ? () => this.requestKvm(organization, view.environment, true)
+        : undefined;
     return html`
       <vscode-tabs
         selected-index=${this.view.tab}
@@ -673,12 +715,7 @@ class ApigeeDashboard extends LitElement {
         <vscode-tab-panel>
           ${
             this.view.tab === kvmIndex
-              ? kvmTab(
-                  snapshot,
-                  this.kvm,
-                  this.effectiveView(snapshot),
-                  this.kvmActions,
-                )
+              ? kvmTab(snapshot, this.kvm, view, this.kvmActions, retryKvm)
               : nothing
           }
         </vscode-tab-panel>

@@ -97,13 +97,16 @@ const maskedValue = (value: string) => /^\*+$/.test(value);
  */
 async function scanUses(
   bundles: { kind: Kind; name: string; directory: string }[],
+  signal: AbortSignal,
 ): Promise<{ uses: KvmUse[]; paths: Map<string, string> }> {
   const uses: KvmUse[] = [];
   const paths = new Map<string, string>();
   for (const bundle of bundles) {
+    signal.throwIfAborted();
     const folder = path.join(bundle.directory, 'policies');
     const files = await readdir(folder).catch(() => [] as string[]);
     for (const file of files.filter(name => /\.xml$/i.test(name)).sort()) {
+      signal.throwIfAborted();
       const absolute = path.join(folder, file);
       const xml = await readFile(absolute, 'utf8').catch(() => '');
       const use = policyUse(xml.replace(/^\uFEFF/, ''));
@@ -189,6 +192,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     const current = new AbortController();
     controller = current;
     reads = new Map();
+    policies = new Map();
     state = {
       organization,
       environment,
@@ -206,17 +210,10 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         { kind: 'environment', name: environment },
         { kind: 'organization' },
       ];
-      const [lists, scanned] = await Promise.all([
-        Promise.allSettled(
-          scopes.map(scope => client.keyValueMaps(organization, scope)),
-        ),
-        host
-          .scanWorkspace()
-          .then(scanUses)
-          .catch(() => ({ uses: [], paths: new Map<string, string>() })),
-      ]);
+      const lists = await Promise.allSettled(
+        scopes.map(scope => client.keyValueMaps(organization, scope)),
+      );
       if (current.signal.aborted) return;
-      policies = scanned.paths;
       const maps: KvmMap[] = [];
       const notes = [...state.notes];
       lists.forEach((list, index) => {
@@ -234,8 +231,33 @@ export function kvmTab(host: KvmTabHost): KvmTab {
             .map(name => ({ id: kvmMapId(scope, name), scope, name })),
         );
       });
-      state = { ...state, loading: false, maps, notes, uses: scanned.uses };
+      state = { ...state, loading: false, maps, notes };
       post();
+
+      // Used By is supplemental. A slow workspace scan must not hold up the maps.
+      void Promise.resolve()
+        .then(() => host.scanWorkspace())
+        .then(bundles => scanUses(bundles, current.signal))
+        .then(({ uses, paths }) => {
+          if (current.signal.aborted || !state) return;
+          policies = paths;
+          state = { ...state, uses };
+          post();
+        })
+        .catch(() => {
+          if (current.signal.aborted || !state) return;
+          state = {
+            ...state,
+            notes: [
+              ...state.notes,
+              {
+                tone: 'warning',
+                text: 'Could not scan local policies for key value map usage.',
+              },
+            ],
+          };
+          post();
+        });
 
       // Every map is read for its entries, the chosen one first
       const ids = maps.map(map => map.id);
@@ -1007,6 +1029,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         );
         if (!known) return;
         if (
+          message.reload !== true &&
           state?.organization === message.organization &&
           state.environment === message.environment
         ) {

@@ -455,7 +455,13 @@ export type WebviewMessage =
   | { type: 'trust' }
   // The Key Value Maps tab: the maps of an environment, those of API proxies,
   // and the entries of one map, which also come first when it is chosen
-  | { type: 'kvm'; organization: string; environment: string; map?: string }
+  | {
+      type: 'kvm';
+      organization: string;
+      environment: string;
+      map?: string;
+      reload?: boolean;
+    }
   | { type: 'kvmProxies'; organization: string }
   | { type: 'kvmSelect'; organization: string; map: string }
   // Entries open as documents beside the dashboard; a name to create may be

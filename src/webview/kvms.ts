@@ -76,13 +76,27 @@ export function kvmTab(
   state: KvmState | undefined,
   view: KvmView,
   actions: KvmActions,
+  retry?: () => void,
 ) {
+  if (!view.environment) {
+    return html`<div class="page">
+      <p>No Apigee environment is available.</p>
+    </div>`;
+  }
   if (
     !state ||
     state.organization !== snapshot.organization ||
     state.environment !== view.environment ||
     state.loading
   ) {
+    if (retry) {
+      return html`<div class="page">
+        <p role="status">
+          The key value maps are taking longer than expected to load.
+        </p>
+        <vscode-button @click=${retry}>Retry</vscode-button>
+      </div>`;
+    }
     return html`
       <div class="page">
         <div class="loading" role="status">
@@ -100,10 +114,7 @@ export function kvmTab(
         ${
           selected
             ? mapPane(snapshot, state, selected, view, actions)
-            : html`<p class="muted kvm-none">
-                Neither ${state.environment} nor the organization has key value
-                maps yet.
-              </p>`
+            : html`<p class="muted kvm-none">No key value maps to display.</p>`
         }
       </div>
     </div>
