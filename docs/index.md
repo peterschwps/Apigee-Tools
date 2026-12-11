@@ -270,7 +270,7 @@ A map created with masked values never returns them: its entries show dots and c
 - A value above 10 KB is not saved.
 - If the value changed in Apigee since you opened it, VS Code asks before replacing it.
 
-**New Entry** asks for a key and opens an empty editor; the first save creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map** creates a map in the environment, in the organization, or for an API proxy, with values shown or masked. **Delete Entry**, in the editor's title bar or the context menu of an entry, and **Delete Map** always ask first. Saving to an environment listed in `apigeeTools.protectedEnvironments` asks as well; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
+**New Entry** asks for a key and opens an empty editor; the first save creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map** creates a map in the environment, in the organization, or for an API proxy, with values shown or masked. Right-click an entry for **Open** and **Delete**, or a map in the tree for **Compare**, **Export**, **Import**, and **Delete**; deleting always asks first. Saving to an environment listed in `apigeeTools.protectedEnvironments` asks as well; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
 
 **Compare** shows a map of an environment beside the map of the same name in another environment: whether each entry is the same there, differs, is missing, or exists only there. The icon of a difference opens both values side by side, formatted. Right-click an entry to copy it to the other environment or from it; copying asks first.
 
@@ -278,7 +278,7 @@ A map created with masked values never returns them: its entries show dots and c
 
 **Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over a JWT its decoded header and payload, and over a JWKS its keys. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
 
-**Export to a File** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`; values of masked maps cannot be exported. **Import from a File** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
+**Export** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`; values of masked maps cannot be exported. **Import** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
 
 ### Settings
 

@@ -114,7 +114,13 @@ export function kvmTab(
     state.maps.find(map => map.id === view.kvmMap) ?? state.maps[0];
   return html`
     <div class="page kvm">
-      ${mapList(state, selected, view, actions)}
+      ${mapList(
+        state,
+        selected,
+        view,
+        actions,
+        snapshot.overview.environments.length,
+      )}
       <div class="kvm-main">
         ${
           selected
@@ -136,6 +142,7 @@ function mapList(
   selected: KvmMap | undefined,
   view: KvmView,
   actions: KvmActions,
+  environments: number,
 ) {
   const of = (kind: KvmMap['scope']['kind']) =>
     state.maps.filter(map => map.scope.kind === kind);
@@ -171,13 +178,13 @@ function mapList(
         `Environment ${state.environment}`,
         !closed('environment'),
         () => toggle('environment'),
-        list(of('environment'), selected, actions),
+        list(of('environment'), selected, actions, environments),
       )}
       ${section(
         'Organization',
         !closed('organization'),
         () => toggle('organization'),
-        list(of('organization'), selected, actions),
+        list(of('organization'), selected, actions, environments),
       )}
       ${section(
         'API Proxies',
@@ -194,6 +201,7 @@ function mapList(
                 ),
                 selected,
                 actions,
+                environments,
                 true,
               )}
             `,
@@ -241,21 +249,36 @@ function list(
   maps: KvmMap[],
   selected: KvmMap | undefined,
   actions: KvmActions,
+  environments: number,
   nested = false,
 ) {
   return maps.length
     ? html`<ul class="kvm-list ${nested ? 'nested' : ''}">
-        ${maps.map(map => mapItem(map, map.id === selected?.id, actions))}
+        ${maps.map(map =>
+          mapItem(
+            map,
+            map.id === selected?.id,
+            actions,
+            map.scope.kind === 'environment' && environments > 1,
+          ),
+        )}
       </ul>`
     : html`<p class="muted kvm-hint">No maps.</p>`;
 }
 
-function mapItem(map: KvmMap, current: boolean, actions: KvmActions) {
+function mapItem(
+  map: KvmMap,
+  current: boolean,
+  actions: KvmActions,
+  comparable: boolean,
+) {
   const count = map.entries?.length;
   return html`<li>
     <button
       class="kvm-map"
       data-map=${map.id}
+      data-masked=${map.masked ? 'true' : nothing}
+      data-comparable=${comparable ? 'true' : nothing}
       aria-current=${current ? 'true' : 'false'}
       @click=${() => actions.setView({ kvmMap: map.id })}
     >
@@ -430,14 +453,11 @@ function mapPane(
                 </button>`
               : nothing
           }
-          ${iconButton('cloud-download', 'Export to a File', () =>
+          ${iconButton('cloud-download', 'Export', () =>
             actions.send({ type: 'kvmExport', organization, map: map.id }),
           )}
-          ${iconButton('cloud-upload', 'Import from a File', () =>
+          ${iconButton('cloud-upload', 'Import', () =>
             actions.send({ type: 'kvmImport', organization, map: map.id }),
-          )}
-          ${iconButton('trash', 'Delete Map', () =>
-            actions.send({ type: 'kvmDeleteMap', organization, map: map.id }),
           )}
         </div>
       </div>

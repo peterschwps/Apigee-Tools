@@ -296,7 +296,32 @@ export function registerDashboard(
         await kvm.handle({ type: 'kvmCopy', organization, map, entry, to });
       }
     };
+  // Compare, Export, Import, and Delete in the context menu of a map
+  const mapCommand =
+    (type: 'kvmCompare' | 'kvmExport' | 'kvmImport' | 'kvmDeleteMap') =>
+    async (target?: { organization?: unknown; map?: unknown }) => {
+      const { organization, map } = target ?? {};
+      if (typeof organization === 'string' && typeof map === 'string') {
+        await kvm.handle({ type, organization, map });
+      }
+    };
   context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'apigeeTools.compareKvmMap',
+      mapCommand('kvmCompare'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.exportKvmMap',
+      mapCommand('kvmExport'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.importKvmMap',
+      mapCommand('kvmImport'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.deleteKvmMap',
+      mapCommand('kvmDeleteMap'),
+    ),
     vscode.commands.registerCommand(
       'apigeeTools.openKvmEntry',
       entryCommand('kvmOpen'),

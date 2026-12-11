@@ -151,7 +151,7 @@
       },
       {
         "command": "apigeeTools.deleteKvmEntry",
-        "title": "Delete Entry",
+        "title": "Delete",
         "category": "Apigee Tools"
       },
       {
@@ -162,6 +162,26 @@
       {
         "command": "apigeeTools.copyKvmEntryHere",
         "title": "Copy from Other Environment",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.compareKvmMap",
+        "title": "Compare",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.exportKvmMap",
+        "title": "Export",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.importKvmMap",
+        "title": "Import",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.deleteKvmMap",
+        "title": "Delete",
         "category": "Apigee Tools"
       }
     ],
@@ -202,6 +222,22 @@
         {
           "command": "apigeeTools.copyKvmEntryHere",
           "when": "false"
+        },
+        {
+          "command": "apigeeTools.compareKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.exportKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.importKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.deleteKvmMap",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -214,11 +250,6 @@
           "command": "apigeeTools.formatValue",
           "when": "resourceScheme == apigee-kvm && editorLangId =~ /^(json|xml)$/",
           "group": "navigation@1"
-        },
-        {
-          "command": "apigeeTools.deleteEntry",
-          "when": "resourceScheme == apigee-kvm",
-          "group": "navigation@2"
         }
       ],
       "webview/context": [
@@ -245,7 +276,7 @@
         {
           "command": "apigeeTools.deleteKvmEntry",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed",
-          "group": "entry@2"
+          "group": "z_delete@1"
         },
         {
           "command": "apigeeTools.copyKvmEntryThere",
@@ -256,6 +287,26 @@
           "command": "apigeeTools.copyKvmEntryHere",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmCopyHere",
           "group": "copy@2"
+        },
+        {
+          "command": "apigeeTools.compareKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap' && kvmComparable",
+          "group": "map@1"
+        },
+        {
+          "command": "apigeeTools.exportKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap' && !kvmMasked",
+          "group": "file@1"
+        },
+        {
+          "command": "apigeeTools.importKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap'",
+          "group": "file@2"
+        },
+        {
+          "command": "apigeeTools.deleteKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap'",
+          "group": "z_delete@1"
         }
       ]
     }

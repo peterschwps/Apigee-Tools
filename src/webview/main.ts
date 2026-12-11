@@ -417,7 +417,14 @@ class ApigeeDashboard extends LitElement {
             item instanceof HTMLElement && item.matches('.graph [data-id]'),
         );
       const id = node?.dataset.id;
-      // An entry of a key value map offers Open and Delete Entry
+      // A key value map in the tree offers Compare, Export, Import, and
+      // Delete; an entry of a map Open, Delete, and copying
+      const map = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement && item.matches('.kvm-map[data-map]'),
+        );
       const entry = event
         .composedPath()
         .find(
@@ -429,6 +436,15 @@ class ApigeeDashboard extends LitElement {
           webviewSection: 'node',
           node: id,
           nodePinned: Boolean(node.querySelector('.pin')),
+          preventDefaultContextMenuItems: true,
+        });
+      } else if (map && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmMap',
+          organization: this.snapshot.organization,
+          map: map.dataset.map,
+          kvmMasked: map.dataset.masked === 'true',
+          kvmComparable: map.dataset.comparable === 'true',
           preventDefaultContextMenuItems: true,
         });
       } else if (entry && this.snapshot?.organization) {

@@ -661,6 +661,8 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     const { organization } = state;
     state = {
       ...state,
+      // Compare in the context menu of another map shows that map
+      focus: map.id,
       compare: {
         map: map.id,
         environment: other,
