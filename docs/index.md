@@ -274,7 +274,7 @@ Values that look like secrets show as dots: private keys, JWTs, Base64 of a user
 
 **Compare** shows a map of an environment beside the map of the same name in another environment: whether each entry is the same there, differs, is missing, or exists only there. The icon of a difference opens both values side by side, formatted. Right-click an entry to copy it to the other environment or from it; copying asks first.
 
-**Used By** lists the KeyValueMapOperations policies of the bundles in your workspace that use the map, with the keys they read and how long they cache values: 300 seconds unless `ExpiryTimeInSecs` says otherwise, so proxies see a change only once their cache expires. A key that a bundle deployed in the environment reads but the map lacks shows as a row with a warning; clicking it creates the entry. Keys named through variables are not resolved.
+**Missing keys:** a key that a KeyValueMapOperations policy of a bundle in your workspace reads, while the bundle is deployed in the environment, but that the map lacks, shows as a row with a warning; its tooltip names the proxy and policy, and clicking it creates the entry. Keys named through variables are not resolved. Proxies cache values, 300 seconds unless `ExpiryTimeInSecs` says otherwise, so they see a change only once their cache expires.
 
 **Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over a JWT its decoded header and payload, and over a JWKS its keys. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
 
@@ -300,7 +300,7 @@ Data loads when you open the dashboard, also when VS Code restores it after a re
 
 The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads at most 200 revisions per load, recent deployments first, and each revision once per session; a notice says when a refresh reads more. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
 
-The Key Value Maps tab reads the maps of the chosen environment and of the organization when it opens, and the entries of each map; the maps of API proxies only once you open them. Values that look like secrets stay in the memory of the extension, as do the values that a comparison reads. The policies under Used By come from the bundles in your workspace, without a request to the API.
+The Key Value Maps tab reads the maps of the chosen environment and of the organization when it opens, and the entries of each map; the maps of API proxies only once you open them. Values that look like secrets stay in the memory of the extension, as do the values that a comparison reads. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
 
 In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
 

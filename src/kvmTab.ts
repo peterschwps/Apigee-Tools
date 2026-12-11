@@ -92,15 +92,14 @@ const viewScheme = 'apigee-kvm-view';
 const maskedValue = (value: string) => /^\*+$/.test(value);
 
 /**
- * Finds the KeyValueMapOperations policies of the workspace bundles, by
- * their workspace-relative path.
+ * Finds the KeyValueMapOperations policies of the workspace bundles, which
+ * tell the keys that deployed proxies miss.
  */
 async function scanUses(
   bundles: { kind: Kind; name: string; directory: string }[],
   signal: AbortSignal,
-): Promise<{ uses: KvmUse[]; paths: Map<string, string> }> {
+): Promise<KvmUse[]> {
   const uses: KvmUse[] = [];
-  const paths = new Map<string, string>();
   for (const bundle of bundles) {
     signal.throwIfAborted();
     const folder = path.join(bundle.directory, 'policies');
@@ -110,18 +109,10 @@ async function scanUses(
       const absolute = path.join(folder, file);
       const xml = await readFile(absolute, 'utf8').catch(() => '');
       const use = policyUse(xml.replace(/^\uFEFF/, ''));
-      if (!use) continue;
-      const relative = vscode.workspace.asRelativePath(absolute);
-      paths.set(relative, absolute);
-      uses.push({
-        kind: bundle.kind,
-        bundle: bundle.name,
-        path: relative,
-        ...use,
-      });
+      if (use) uses.push({ kind: bundle.kind, bundle: bundle.name, ...use });
     }
   }
-  return { uses, paths };
+  return uses;
 }
 
 export function kvmTab(host: KvmTabHost): KvmTab {
@@ -130,8 +121,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
   // The maps being read, so that choosing one twice reads it once
   let reads = new Map<string, Promise<void>>();
   let postTimer: ReturnType<typeof setTimeout> | undefined;
-  // The policies that the webview may open, by workspace-relative path
-  let policies = new Map<string, string>();
   // The values of a comparison, secrets included, which stay in the host
   let comparison:
     | {
@@ -192,7 +181,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     const current = new AbortController();
     controller = current;
     reads = new Map();
-    policies = new Map();
     state = {
       organization,
       environment,
@@ -234,13 +222,13 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       state = { ...state, loading: false, maps, notes };
       post();
 
-      // Used By is supplemental. A slow workspace scan must not hold up the maps.
+      // Missing keys are supplemental. A slow workspace scan must not hold up
+      // the maps.
       void Promise.resolve()
         .then(() => host.scanWorkspace())
         .then(bundles => scanUses(bundles, current.signal))
-        .then(({ uses, paths }) => {
+        .then(uses => {
           if (current.signal.aborted || !state) return;
-          policies = paths;
           state = { ...state, uses };
           post();
         })
@@ -252,7 +240,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
               ...state.notes,
               {
                 tone: 'warning',
-                text: 'Could not scan local policies for key value map usage.',
+                text: 'Could not read the workspace policies, so keys that proxies miss are not shown.',
               },
             ],
           };
@@ -1052,20 +1040,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         await newMap();
         return;
       }
-      if (message.type === 'kvmOpenPolicy') {
-        // Only policies that the scan found
-        const policy =
-          typeof message.path === 'string'
-            ? policies.get(message.path)
-            : undefined;
-        if (policy) {
-          await vscode.window.showTextDocument(vscode.Uri.file(policy), {
-            viewColumn: host.column(),
-            preview: true,
-          });
-        }
-        return;
-      }
       const map = mapOf(message.map);
       if (!map) return;
       switch (message.type) {
@@ -1138,7 +1112,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       clearTimeout(postTimer);
       postTimer = undefined;
       reads = new Map();
-      policies = new Map();
       comparison = undefined;
       state = undefined;
     },

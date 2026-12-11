@@ -1733,8 +1733,4 @@ export const styles = css`
   .kvm-only th {
     color: var(--at-text-muted);
   }
-
-  .kvm-uses li {
-    gap: 4px 10px;
-  }
 `;

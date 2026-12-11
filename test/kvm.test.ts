@@ -274,14 +274,11 @@ test('a policy tells which map and keys it reads', () => {
       map: 'shop-settings',
       scope: 'environment',
       reads: ['orders.max-items', 'limit__eu'],
-      dynamic: false,
-      writes: false,
-      expiry: 60,
     },
   );
 });
 
-test('a policy without names uses kvmap, the environment, and 300 s', () => {
+test('a policy without names uses kvmap and the environment', () => {
   assert.deepEqual(
     policyUse(`<KeyValueMapOperations name="KVM-Put">
   <Put><Key><Parameter ref="request.header.id"/></Key><Value>x</Value></Put>
@@ -292,20 +289,15 @@ test('a policy without names uses kvmap, the environment, and 300 s', () => {
       map: 'kvmap',
       scope: 'environment',
       reads: ['flag'],
-      dynamic: true,
-      writes: true,
-      expiry: 300,
     },
   );
   const scoped = policyUse(`<KeyValueMapOperations name="KVM-Org">
   <MapName>org-config</MapName>
   <Scope>organization</Scope>
-  <ExpiryTimeInSecs ref="flow.ttl">10</ExpiryTimeInSecs>
   <Get assignTo="z"><Key><Parameter>mode</Parameter></Key></Get>
 </KeyValueMapOperations>`);
   assert.equal(scoped?.map, 'org-config');
   assert.equal(scoped?.scope, 'organization');
-  assert.equal(scoped?.expiry, undefined);
   assert.equal(
     policyUse(
       '<KeyValueMapOperations name="x"><MapName ref="map.name"/></KeyValueMapOperations>',

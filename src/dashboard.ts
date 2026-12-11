@@ -575,7 +575,6 @@ export function registerDashboard(
       case 'kvmCompare':
       case 'kvmDiff':
       case 'kvmCopy':
-      case 'kvmOpenPolicy':
       case 'kvmExport':
       case 'kvmImport':
         await kvm.handle(message);

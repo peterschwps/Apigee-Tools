@@ -218,19 +218,11 @@ export type KvmMap = {
 export type KvmUse = {
   kind: Kind;
   bundle: string;
-  /** Workspace-relative path of the policy, which opens it. */
-  path: string;
   policy: string;
   map: string;
   scope: 'organization' | 'environment' | 'apiproxy' | 'policy';
   /** The keys that it reads. */
   reads: string[];
-  /** Whether a key is named only at runtime. */
-  dynamic: boolean;
-  /** Whether it puts or deletes entries. */
-  writes: boolean;
-  /** Seconds for which it caches values; absent when set at runtime. */
-  expiry?: number;
 };
 
 /** How an entry compares with the same map in another environment. */
@@ -488,7 +480,6 @@ export type WebviewMessage =
       /** To the compared environment, or from it. */
       to: 'there' | 'here';
     }
-  | { type: 'kvmOpenPolicy'; organization: string; path: string }
   // A map to a file as apigeecli writes it, and such a file into a map
   | { type: 'kvmExport'; organization: string; map: string }
   | { type: 'kvmImport'; organization: string; map: string };

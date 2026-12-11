@@ -325,13 +325,6 @@ function missingKeys(
   return [...missing].map(([name, readers]) => ({ name, readers }));
 }
 
-/** How long a policy caches values, such as "5 min". */
-function duration(seconds: number): string {
-  return seconds >= 60 && seconds % 60 === 0
-    ? `${seconds / 60} min`
-    : `${seconds} s`;
-}
-
 /** The chosen map: its entries, filtered by name, value, and format. */
 function mapPane(
   snapshot: Loaded,
@@ -362,7 +355,6 @@ function mapPane(
   const missing = view.kvmFormats.length
     ? []
     : missingKeys(snapshot, state, map).filter(key => matches(key.name));
-  const uses = usesOf(state, map);
   return html`
     <div class="toolbar">
       <vscode-textfield
@@ -451,58 +443,7 @@ function mapPane(
               </div>`
       }
     </section>
-    <section class="card">
-      <div class="card-head"><h3>Used By</h3></div>
-      ${
-        uses.length
-          ? html`<ul class="relation-list kvm-uses">
-              ${uses.map(use =>
-                useItem(
-                  snapshot,
-                  organization,
-                  use,
-                  runtimeOf(state, map),
-                  actions,
-                ),
-              )}
-            </ul>`
-          : html`<p class="muted">
-              No proxy or shared flow in the workspace uses this map.
-            </p>`
-      }
-    </section>
   `;
-}
-
-/** A policy that uses the map: what it reads and how long it caches. */
-function useItem(
-  snapshot: Loaded,
-  organization: string,
-  use: KvmUse,
-  environment: string,
-  actions: KvmActions,
-) {
-  const facts = [
-    use.policy,
-    use.reads.length ? `reads ${use.reads.join(', ')}` : '',
-    use.dynamic ? 'names keys at runtime' : '',
-    use.writes ? 'writes entries' : '',
-    use.expiry !== undefined ? `caches ${duration(use.expiry)}` : '',
-    deployed(snapshot, use, environment)
-      ? ''
-      : `not deployed in ${environment}`,
-  ].filter(Boolean);
-  return html`<li>
-    <button
-      class="link"
-      data-tooltip=${`Open ${use.policy}`}
-      @click=${() =>
-        actions.send({ type: 'kvmOpenPolicy', organization, path: use.path })}
-    >
-      ${use.bundle}
-    </button>
-    <span class="muted">${facts.join(' · ')}</span>
-  </li>`;
 }
 
 /** How an entry compares, by its difference. */

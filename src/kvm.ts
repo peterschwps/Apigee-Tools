@@ -793,14 +793,11 @@ export type PolicyUse = {
   policy: string;
   map: string;
   scope: 'organization' | 'environment' | 'apiproxy' | 'policy';
-  /** The keys that its Get elements read; composite keys joined by `__`. */
+  /**
+   * The keys that its Get elements read, composite keys joined by `__`;
+   * keys named by a variable are left out.
+   */
   reads: string[];
-  /** Whether a key is named only at runtime, by a variable. */
-  dynamic: boolean;
-  /** Whether the policy puts or deletes entries. */
-  writes: boolean;
-  /** Seconds for which the policy caches values; absent when set at runtime. */
-  expiry?: number;
 };
 
 const scopes = ['organization', 'environment', 'apiproxy', 'policy'] as const;
@@ -828,10 +825,9 @@ export function policyUse(xml: string): PolicyUse | undefined {
     scopes.find(item => item === scopeText) ?? ('environment' as const);
 
   // A key with a variable among its parameters is known only at runtime
-  let dynamic = false;
-  let writes = false;
   const reads: string[] = [];
-  const keyOf = (operation: XmlNode): string | undefined => {
+  for (const operation of root.children) {
+    if (operation.name !== 'Get') continue;
     const parameters = (child(operation, 'Key')?.children ?? []).filter(
       item => item.name === 'Parameter',
     );
@@ -839,39 +835,12 @@ export function policyUse(xml: string): PolicyUse | undefined {
       !parameters.length ||
       parameters.some(item => attribute(item, 'ref') !== undefined)
     ) {
-      dynamic = true;
-      return undefined;
+      continue;
     }
-    return parameters.map(item => item.text?.value ?? '').join('__');
-  };
-  for (const operation of root.children) {
-    if (operation.name === 'Get') {
-      const key = keyOf(operation);
-      if (key !== undefined && !reads.includes(key)) reads.push(key);
-    } else if (operation.name === 'Put' || operation.name === 'Delete') {
-      writes = true;
-      keyOf(operation);
-    }
+    const key = parameters.map(item => item.text?.value ?? '').join('__');
+    if (!reads.includes(key)) reads.push(key);
   }
-
-  const expiryNode = child(root, 'ExpiryTimeInSecs');
-  const expiryText = expiryNode?.text?.value;
-  const expiry = !expiryNode
-    ? 300
-    : attribute(expiryNode, 'ref') === undefined &&
-        expiryText &&
-        /^-?\d+$/.test(expiryText)
-      ? Number(expiryText)
-      : undefined;
-  return {
-    policy: attribute(root, 'name') ?? '',
-    map,
-    scope,
-    reads,
-    dynamic,
-    writes,
-    ...(expiry !== undefined && { expiry }),
-  };
+  return { policy: attribute(root, 'name') ?? '', map, scope, reads };
 }
 
 /** An entry as apigeecli exports it. */
