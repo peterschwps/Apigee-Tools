@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Key Value Map JWT",
+  "scopeName": "source.apigee-kvm-jwt",
+  "patterns": [
+    {
+      "comment": "Header, payload, and signature, each in its own color",
+      "match": "([\\w-]+)(\\.)([\\w-]+)(\\.)([\\w-]*)",
+      "captures": {
+        "1": { "name": "keyword.control.header.apigee-kvm-jwt" },
+        "2": { "name": "punctuation.separator.apigee-kvm-jwt" },
+        "3": { "name": "entity.name.function.payload.apigee-kvm-jwt" },
+        "4": { "name": "punctuation.separator.apigee-kvm-jwt" },
+        "5": { "name": "string.unquoted.signature.apigee-kvm-jwt" }
+      }
+    }
+  ]
+}

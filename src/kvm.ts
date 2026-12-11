@@ -314,6 +314,21 @@ export function describeValue(
 /** The language of editors that show a comma-separated list. */
 export const listLanguage = 'apigee-kvm-list';
 
+/** The language of editors that show a JWT. */
+export const jwtLanguage = 'apigee-kvm-jwt';
+
+/**
+ * The language that shows a value best. Lists and JWTs have their own, whose
+ * colors set their parts apart and whose hovers open below the text.
+ */
+export function languageOf(text: string): string {
+  const format = valueFormat(text);
+  if (format === 'json' || format === 'jwks') return 'json';
+  if (format === 'list') return listLanguage;
+  if (format === 'jwt') return jwtLanguage;
+  return format === 'xml' ? 'xml' : 'plaintext';
+}
+
 /** A hover: Markdown and the part of the value it is about. */
 export type ValueHover = { text: string; start: number; end: number };
 

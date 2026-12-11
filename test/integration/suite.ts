@@ -589,6 +589,13 @@ const tests: [string, () => Promise<void>][] = [
               item.languageId === 'apigee-kvm-list',
           ),
         );
+        // Hovers open below the line, so they cover no tabs or breadcrumbs
+        assert.equal(
+          vscode.workspace
+            .getConfiguration('editor', document)
+            .get('hover.above'),
+          false,
+        );
         const warnings = await waitFor('the repeated item', () => {
           const found = vscode.languages.getDiagnostics(uri);
           return found.length ? found : undefined;

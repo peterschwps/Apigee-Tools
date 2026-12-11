@@ -1675,6 +1675,11 @@ export const styles = css`
     padding: 3px 0 3px 18px;
   }
 
+  /* The glyph of Text sits high in its box */
+  vscode-icon[name='symbol-string'] {
+    translate: 0 2px;
+  }
+
   .kvm-main {
     display: grid;
     gap: 16px;

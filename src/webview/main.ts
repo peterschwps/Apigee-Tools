@@ -206,11 +206,16 @@ class ApigeeDashboard extends LitElement {
     },
   };
 
-  // Choosing a map reads its entries first
+  // Choosing a map reads its entries first; the format filter of the map
+  // before would hide what the new one holds
   private readonly kvmActions: KvmActions = {
     send,
     setView: patch => {
-      this.setView(patch);
+      this.setView(
+        patch.kvmMap && patch.kvmMap !== this.view.kvmMap
+          ? { ...patch, kvmFormats: [] }
+          : patch,
+      );
       if (patch.kvmMap && this.snapshot?.organization) {
         send({
           type: 'kvmSelect',
@@ -363,7 +368,10 @@ class ApigeeDashboard extends LitElement {
         const focus = message.kvm.focus;
         if (focus && focus !== this.kvmFocus) {
           this.kvmFocus = focus;
-          this.setView({ kvmMap: focus });
+          this.setView({
+            kvmMap: focus,
+            ...(focus !== this.view.kvmMap && { kvmFormats: [] }),
+          });
         }
       } else if (message?.type === 'snapshot') {
         if (message.snapshot.organization !== this.snapshot?.organization) {

@@ -111,7 +111,12 @@
     },
     "configurationDefaults": {
       "[apigee-kvm-list]": {
-        "editor.wordWrap": "on"
+        "editor.wordWrap": "on",
+        "editor.hover.above": false
+      },
+      "[apigee-kvm-jwt]": {
+        "editor.wordWrap": "on",
+        "editor.hover.above": false
       }
     },
     "commands": [
@@ -326,6 +331,12 @@
         "aliases": [
           "Key Value Map List"
         ]
+      },
+      {
+        "id": "apigee-kvm-jwt",
+        "aliases": [
+          "Key Value Map JWT"
+        ]
       }
     ],
     "grammars": [
@@ -333,6 +344,11 @@
         "language": "apigee-kvm-list",
         "scopeName": "source.apigee-kvm-list",
         "path": "./syntaxes/kvm-list.tmLanguage.json"
+      },
+      {
+        "language": "apigee-kvm-jwt",
+        "scopeName": "source.apigee-kvm-jwt",
+        "path": "./syntaxes/kvm-jwt.tmLanguage.json"
       }
     ]
   },

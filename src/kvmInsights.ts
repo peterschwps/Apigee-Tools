@@ -5,11 +5,12 @@ import * as vscode from 'vscode';
 import {
   hoverAt,
   inspectValue,
+  jwtLanguage,
+  languageOf,
   listLanguage,
   listProblems,
   pemInfo,
   repairPem,
-  valueFormat,
 } from './kvm';
 
 const repairCode = 'repair-pem';
@@ -32,13 +33,17 @@ export function registerKvmInsights(
   /**
    * Shows the problem of a value on its first line, and the empty and
    * repeated items of a list where they are. Plain text that turns into a
-   * list, as in a new entry, gets the colors of a list.
+   * list or a JWT, as in a new entry, gets the colors of one.
    */
   const check = (document: vscode.TextDocument) => {
     if (document.uri.scheme !== scheme) return;
     const text = document.getText();
-    if (document.languageId === 'plaintext' && valueFormat(text) === 'list') {
-      void vscode.languages.setTextDocumentLanguage(document, listLanguage);
+    const language = languageOf(text);
+    if (
+      document.languageId === 'plaintext' &&
+      (language === listLanguage || language === jwtLanguage)
+    ) {
+      void vscode.languages.setTextDocumentLanguage(document, language);
       return;
     }
     const found: vscode.Diagnostic[] = [];

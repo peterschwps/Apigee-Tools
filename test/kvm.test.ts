@@ -13,6 +13,7 @@ import {
   normalizeValue,
   describeValue,
   hoverAt,
+  languageOf,
   listProblems,
   exportFile,
   parseImport,
@@ -432,6 +433,13 @@ test('hovers of tokens and lists cover the part under the mouse', () => {
     '**List** with 3 items\n\n1. a.example\n2. **b.example**\n3. c.example',
   );
   assert.deepEqual([list?.start, list?.end], [10, 19]);
+});
+
+test('lists and JWTs open in languages of their own', () => {
+  assert.equal(languageOf(jwt), 'apigee-kvm-jwt');
+  assert.equal(languageOf('a,b'), 'apigee-kvm-list');
+  assert.equal(languageOf('{"keys":[{"kty":"RSA"}]}'), 'json');
+  assert.equal(languageOf('plain'), 'plaintext');
 });
 
 test('lists warn about empty and repeated items', () => {
