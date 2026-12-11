@@ -82,9 +82,6 @@ const viewType = 'apigeeTools.dashboard';
 const revisionScheme = 'apigee-revision';
 const organizationKey = 'apigeeTools.organization';
 
-// Revisions downloaded per load to find the shared flows they call
-const revisionLimit = 200;
-
 // Revisions whose files stay in memory for the comparison editors
 const keptRevisions = 10;
 
@@ -598,7 +595,6 @@ export function registerDashboard(
         await vscode.commands.executeCommand('workbench.trust.manage');
         break;
       case 'kvm':
-      case 'kvmProxies':
       case 'kvmSelect':
       case 'kvmOpen':
       case 'kvmNewEntry':
@@ -1139,8 +1135,7 @@ export function registerDashboard(
 
   /**
    * Reads which shared flows the deployed revisions call. Each revision is
-   * read once per session, and at most `revisionLimit` per load, recent
-   * deployments first; a network failure or an exhausted quota stops it.
+   * read once per session; a network failure or an exhausted quota stops it.
    */
   async function readCalls(
     client: ApigeeClient,
@@ -1155,8 +1150,6 @@ export function registerDashboard(
     const result: Record<string, string[]> = {};
     const notes: Note[] = [];
     const targets = deployedRevisions(rows);
-    let downloads = 0;
-    let unread = 0;
     let failed = 0;
     let firstFailure: unknown;
     let stopped: ApigeeError | undefined;
@@ -1165,11 +1158,6 @@ export function registerDashboard(
         const key = revisionKey(organization, row.kind, row.name, revision);
         let names = calls.get(key);
         if (!names) {
-          if (downloads >= revisionLimit) {
-            unread++;
-            return;
-          }
-          downloads++;
           try {
             const zip = await client.bundle(
               organization,
@@ -1205,12 +1193,6 @@ export function registerDashboard(
       notes.push({
         tone: 'warning',
         text: `The shared flow calls of ${failed} ${failed === 1 ? 'revision' : 'revisions'} could not be read: ${messageOf(firstFailure)}`,
-      });
-    }
-    if (unread && !stopped) {
-      notes.push({
-        tone: 'info',
-        text: `Shared flow calls were read for ${Object.keys(result).length} of ${targets.length} deployed revisions, recent deployments first, to spare the API quota. Refresh to read more.`,
       });
     }
     return { calls: result, notes, stopped };

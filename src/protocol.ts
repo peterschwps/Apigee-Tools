@@ -253,7 +253,7 @@ export type KvmState = {
   loading: boolean;
   /** Maps of the environment and the organization, then of API proxies. */
   maps: KvmMap[];
-  /** Maps of API proxies take a request per proxy, so they load on demand. */
+  /** Maps of API proxies take a request per proxy, so they load last. */
   proxies: 'idle' | 'loading' | 'loaded';
   /** A map to choose, such as one just created; the tab chooses it once. */
   focus?: string;
@@ -453,7 +453,6 @@ export type WebviewMessage =
       map?: string;
       reload?: boolean;
     }
-  | { type: 'kvmProxies'; organization: string }
   | { type: 'kvmSelect'; organization: string; map: string }
   // Entries open as documents beside the dashboard; a name to create may be
   // given, such as a key that a proxy reads but the map lacks

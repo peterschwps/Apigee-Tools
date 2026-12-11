@@ -267,6 +267,9 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           post();
         });
 
+      // The maps of API proxies follow by themselves, a request per proxy
+      if (!kept) void loadProxies();
+
       // Every map is read for its entries, the chosen one first
       const ids = maps.map(map => map.id);
       const ordered =
@@ -1051,10 +1054,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         return;
       }
       if (!state || state.organization !== message.organization) return;
-      if (message.type === 'kvmProxies') {
-        await loadProxies();
-        return;
-      }
       if (message.type === 'kvmNewMap') {
         await newMap();
         return;

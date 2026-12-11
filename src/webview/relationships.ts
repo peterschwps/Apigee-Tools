@@ -473,7 +473,6 @@ function side(
           )
         : html`<p class="muted">No findings.</p>`
     }
-    <p class="muted hint">Choose a node to see what it uses and who uses it.</p>
   `;
 }
 

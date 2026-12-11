@@ -160,12 +160,7 @@ function mapList(
         : [...view.kvmClosed, key],
     });
   };
-  const toggleProxies = () => {
-    actions.setView({ kvmProxies: !view.kvmProxies });
-    if (!view.kvmProxies && state.proxies === 'idle') {
-      actions.send({ type: 'kvmProxies', organization: state.organization });
-    }
-  };
+  const toggleProxies = () => actions.setView({ kvmProxies: !view.kvmProxies });
   return html`
     <nav class="kvm-maps" aria-label="Key value maps">
       <div class="kvm-maps-head">
@@ -175,7 +170,7 @@ function mapList(
         )}
       </div>
       ${section(
-        `Environment ${state.environment}`,
+        'Environment',
         !closed('environment'),
         () => toggle('environment'),
         list(of('environment'), selected, actions, environments),
@@ -453,12 +448,6 @@ function mapPane(
                 </button>`
               : nothing
           }
-          ${iconButton('cloud-download', 'Export', () =>
-            actions.send({ type: 'kvmExport', organization, map: map.id }),
-          )}
-          ${iconButton('cloud-upload', 'Import', () =>
-            actions.send({ type: 'kvmImport', organization, map: map.id }),
-          )}
         </div>
       </div>
       ${
