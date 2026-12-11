@@ -555,6 +555,76 @@ const tests: [string, () => Promise<void>][] = [
       }
     },
   ],
+  [
+    'a list entry shows its items in color, warns about repeats, and hovers per item',
+    async () => {
+      if (process.platform === 'win32') {
+        console.log('  skipped on Windows: the fake gcloud is a shell script');
+        return;
+      }
+      const entryPath =
+        '/v1/organizations/acme/environments/dev/keyvaluemaps/settings/entries/cors.origins';
+      const original = globalThis.fetch;
+      globalThis.fetch = async input =>
+        new URL(String(input)).pathname === entryPath
+          ? new Response(
+              JSON.stringify({
+                name: 'cors.origins',
+                value: 'https://a.example,https://b.example,https://a.example',
+              }),
+              { headers: { 'content-type': 'application/json' } },
+            )
+          : new Response('{}', { status: 404 });
+      try {
+        const uri = vscode.Uri.parse(
+          'apigee-kvm:/acme/environments/dev/settings/cors.origins',
+        );
+        await vscode.window.showTextDocument(
+          await vscode.workspace.openTextDocument(uri),
+        );
+        const document = await waitFor('the list language', () =>
+          vscode.workspace.textDocuments.find(
+            item =>
+              item.uri.toString() === uri.toString() &&
+              item.languageId === 'apigee-kvm-list',
+          ),
+        );
+        const warnings = await waitFor('the repeated item', () => {
+          const found = vscode.languages.getDiagnostics(uri);
+          return found.length ? found : undefined;
+        });
+        assert.deepEqual(
+          warnings.map(item => [item.message, item.range.start.character]),
+          [['https://a.example is in the list twice.', 36]],
+        );
+        const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
+          'vscode.executeHoverProvider',
+          uri,
+          new vscode.Position(0, 22),
+        );
+        const hover = hovers.find(item =>
+          item.contents.some(part =>
+            String((part as vscode.MarkdownString).value ?? part).includes(
+              '**List** with 3 items',
+            ),
+          ),
+        );
+        assert.deepEqual(
+          [hover?.range?.start.character, hover?.range?.end.character],
+          [18, 35],
+        );
+        assert.equal(
+          document.getText(),
+          'https://a.example,https://b.example,https://a.example',
+        );
+        await vscode.commands.executeCommand(
+          'workbench.action.closeActiveEditor',
+        );
+      } finally {
+        globalThis.fetch = original;
+      }
+    },
+  ],
 ];
 
 export async function run(): Promise<void> {

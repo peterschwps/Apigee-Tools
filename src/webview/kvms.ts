@@ -174,12 +174,14 @@ function mapList(
         !closed('environment'),
         () => toggle('environment'),
         list(of('environment'), selected, actions, environments),
+        !of('environment').length,
       )}
       ${section(
         'Organization',
         !closed('organization'),
         () => toggle('organization'),
         list(of('organization'), selected, actions, environments),
+        !of('organization').length,
       )}
       ${section(
         'API Proxies',
@@ -207,23 +209,31 @@ function mapList(
                   <vscode-progress-ring></vscode-progress-ring>Checking API
                   proxies…
                 </div>`
-              : byProxy.length
-                ? nothing
-                : html`<p class="muted kvm-hint">No maps.</p>`
+              : nothing
           }
         `,
+        state.proxies === 'loaded' && !byProxy.length,
       )}
     </nav>
   `;
 }
 
-/** A section of the tree, which its header opens and closes. */
+/**
+ * A section of the tree, which its header opens and closes; a section
+ * without maps has nothing to open.
+ */
 function section(
   title: string,
   open: boolean,
   toggle: () => void,
   content: unknown,
+  empty = false,
 ) {
+  if (empty) {
+    return html`<div class="kvm-section empty" data-tooltip="No maps">
+      <vscode-icon name="blank" size="14"></vscode-icon>${title}
+    </div>`;
+  }
   return html`
     <button
       class="kvm-section"
@@ -258,7 +268,7 @@ function list(
           ),
         )}
       </ul>`
-    : html`<p class="muted kvm-hint">No maps.</p>`;
+    : nothing;
 }
 
 function mapItem(

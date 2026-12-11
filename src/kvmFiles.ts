@@ -2,7 +2,13 @@
 // stored, and saving writes it back to Apigee in its compact form.
 import * as vscode from 'vscode';
 import { ApigeeError, type ApigeeClient } from './apigee';
-import { formatError, formatValue, normalizeValue, valueFormat } from './kvm';
+import {
+  formatError,
+  formatValue,
+  listLanguage,
+  normalizeValue,
+  valueFormat,
+} from './kvm';
 import { registerKvmInsights } from './kvmInsights';
 import type { KvmScope } from './protocol';
 
@@ -152,6 +158,7 @@ function fileError(error: unknown, uri: vscode.Uri): vscode.FileSystemError {
 function languageOf(text: string): string {
   const format = valueFormat(text);
   if (format === 'json' || format === 'jwks') return 'json';
+  if (format === 'list') return listLanguage;
   return format === 'xml' ? 'xml' : 'plaintext';
 }
 

@@ -2,7 +2,15 @@
 // decode certificates, keys, and tokens, and diagnostics for expiring
 // certificates and broken PEM blocks, which a quick fix repairs.
 import * as vscode from 'vscode';
-import { describeValue, inspectValue, pemInfo, repairPem } from './kvm';
+import {
+  hoverAt,
+  inspectValue,
+  listLanguage,
+  listProblems,
+  pemInfo,
+  repairPem,
+  valueFormat,
+} from './kvm';
 
 const repairCode = 'repair-pem';
 
@@ -21,25 +29,47 @@ export function registerKvmInsights(
 ): void {
   const diagnostics = vscode.languages.createDiagnosticCollection('apigee-kvm');
 
-  /** Shows the problem of a value on its first line. */
+  /**
+   * Shows the problem of a value on its first line, and the empty and
+   * repeated items of a list where they are. Plain text that turns into a
+   * list, as in a new entry, gets the colors of a list.
+   */
   const check = (document: vscode.TextDocument) => {
     if (document.uri.scheme !== scheme) return;
     const text = document.getText();
-    const { format, problem } = inspectValue(text);
-    if (!problem || !checked.has(format)) {
-      diagnostics.delete(document.uri);
+    if (document.languageId === 'plaintext' && valueFormat(text) === 'list') {
+      void vscode.languages.setTextDocumentLanguage(document, listLanguage);
       return;
     }
-    const diagnostic = new vscode.Diagnostic(
-      document.lineAt(0).range,
-      problem.message,
-      problem.sign === 'error'
-        ? vscode.DiagnosticSeverity.Error
-        : vscode.DiagnosticSeverity.Warning,
-    );
-    diagnostic.source = 'Apigee Tools';
-    if (pemInfo(text).broken) diagnostic.code = repairCode;
-    diagnostics.set(document.uri, [diagnostic]);
+    const found: vscode.Diagnostic[] = [];
+    const { format, problem } = inspectValue(text);
+    if (problem && checked.has(format)) {
+      const diagnostic = new vscode.Diagnostic(
+        document.lineAt(0).range,
+        problem.message,
+        problem.sign === 'error'
+          ? vscode.DiagnosticSeverity.Error
+          : vscode.DiagnosticSeverity.Warning,
+      );
+      if (pemInfo(text).broken) diagnostic.code = repairCode;
+      found.push(diagnostic);
+    }
+    if (document.languageId === listLanguage) {
+      for (const { start, end, message } of listProblems(text)) {
+        found.push(
+          new vscode.Diagnostic(
+            new vscode.Range(
+              document.positionAt(start),
+              document.positionAt(end),
+            ),
+            message,
+            vscode.DiagnosticSeverity.Warning,
+          ),
+        );
+      }
+    }
+    for (const diagnostic of found) diagnostic.source = 'Apigee Tools';
+    diagnostics.set(document.uri, found);
   };
 
   context.subscriptions.push(
@@ -52,10 +82,19 @@ export function registerKvmInsights(
     vscode.languages.registerHoverProvider(
       { scheme },
       {
-        provideHover: document => {
-          const description = describeValue(document.getText());
-          return description
-            ? new vscode.Hover(new vscode.MarkdownString(description))
+        provideHover: (document, position) => {
+          const hover = hoverAt(
+            document.getText(),
+            document.offsetAt(position),
+          );
+          return hover
+            ? new vscode.Hover(
+                new vscode.MarkdownString(hover.text),
+                new vscode.Range(
+                  document.positionAt(hover.start),
+                  document.positionAt(hover.end),
+                ),
+              )
             : undefined;
         },
       },

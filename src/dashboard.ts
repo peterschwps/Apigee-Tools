@@ -1072,12 +1072,6 @@ export function registerDashboard(
         ? await settle('app groups', client.appGroups(organization))
         : undefined;
       if (relationshipsLoading !== controller) return;
-      if (developers?.length === 1000) {
-        notes.push({
-          tone: 'info',
-          text: 'Developer details are available for up to 1,000 developers. Some app owners may appear without a name or status.',
-        });
-      }
       const built = relationshipsOf(organization, {
         products,
         developers,

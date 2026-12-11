@@ -109,6 +109,11 @@
         }
       }
     },
+    "configurationDefaults": {
+      "[apigee-kvm-list]": {
+        "editor.wordWrap": "on"
+      }
+    },
     "commands": [
       {
         "command": "apigeeTools.openDashboard",
@@ -314,7 +319,22 @@
           "group": "z_delete@1"
         }
       ]
-    }
+    },
+    "languages": [
+      {
+        "id": "apigee-kvm-list",
+        "aliases": [
+          "Key Value Map List"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "apigee-kvm-list",
+        "scopeName": "source.apigee-kvm-list",
+        "path": "./syntaxes/kvm-list.tmLanguage.json"
+      }
+    ]
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:extension && npm run build:webview && tsx scripts/notices.ts",

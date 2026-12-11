@@ -521,7 +521,7 @@ test('apps are listed by page size and arrive without secrets', async t => {
   assert.doesNotMatch(JSON.stringify(apps), /secret-5678|consumerSecret/);
 });
 
-test('developers come expanded in one request', async t => {
+test('developers come expanded, a page at a time', async t => {
   const requests = serve(t, () =>
     reply({ developer: [{ email: 'dev@example.com', status: 'active' }] }),
   );
@@ -531,7 +531,7 @@ test('developers come expanded in one request', async t => {
   ]);
   assert.deepEqual(
     requests.map(request => request.path),
-    ['/organizations/acme/developers?expand=true'],
+    ['/organizations/acme/developers?expand=true&count=1000'],
   );
 });
 

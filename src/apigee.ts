@@ -303,6 +303,31 @@ export function apigeeClient(
     return items;
   }
 
+  /**
+   * Reads a list with details in pages by key, as Apigee lists API products
+   * and developers: each page starts with the last item of the one before.
+   */
+  async function byKey<T>(
+    path: string,
+    field: string,
+    key: (item: T) => string,
+  ): Promise<T[]> {
+    const items: T[] = [];
+    let startKey = '';
+    for (;;) {
+      const query = startKey ? `&startKey=${encode(startKey)}` : '';
+      const list = await json<Record<string, T[] | undefined>>(
+        `${path}?expand=true&count=${listLimit}${query}`,
+      );
+      const page = list[field] ?? [];
+      const fresh =
+        startKey && page[0] && key(page[0]) === startKey ? page.slice(1) : page;
+      items.push(...fresh);
+      if (page.length < listLimit || !fresh.length) return items;
+      startKey = key(page[page.length - 1]);
+    }
+  }
+
   return {
     /** Returns the names of the organizations the account can access. */
     async organizations(): Promise<string[]> {
@@ -381,37 +406,21 @@ export function apigeeClient(
       );
     },
 
-    /**
-     * Returns every API product with details, read by name in pages whose
-     * first item repeats the last one of the previous page.
-     */
-    async products(name: string): Promise<ApiProduct[]> {
-      const products: ApiProduct[] = [];
-      let startKey = '';
-      for (;;) {
-        const query = startKey ? `&startKey=${encode(startKey)}` : '';
-        const list = await json<{ apiProduct?: ApiProduct[] }>(
-          `${organization(name)}/apiproducts?expand=true&count=${listLimit}${query}`,
-        );
-        const page = list.apiProduct ?? [];
-        const fresh =
-          startKey && page[0]?.name === startKey ? page.slice(1) : page;
-        products.push(...fresh);
-        if (page.length < listLimit || !fresh.length) return products;
-        startKey = page[page.length - 1].name;
-      }
-    },
+    /** Returns every API product with details. */
+    products: (name: string) =>
+      byKey<ApiProduct>(
+        `${organization(name)}/apiproducts`,
+        'apiProduct',
+        product => product.name,
+      ),
 
-    /**
-     * Returns the developers with details. Apigee cannot page such a list, so
-     * it holds at most 1,000.
-     */
-    async developers(name: string): Promise<Developer[]> {
-      const list = await json<{ developer?: Developer[] }>(
-        `${organization(name)}/developers?expand=true`,
-      );
-      return list.developer ?? [];
-    },
+    /** Returns every developer with details. */
+    developers: (name: string) =>
+      byKey<Developer>(
+        `${organization(name)}/developers`,
+        'developer',
+        developer => developer.email,
+      ),
 
     appGroups: (name: string) =>
       pages<AppGroup>(`${organization(name)}/appgroups`, 'appGroups'),

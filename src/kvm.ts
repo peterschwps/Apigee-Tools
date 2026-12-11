@@ -260,7 +260,7 @@ export function jwksKeys(
 }
 
 /**
- * Describes a certificate, key, JWT, or JWKS for a hover, in Markdown; other
+ * Describes a certificate, key, or JWKS for a hover, in Markdown; other
  * values have no description.
  */
 export function describeValue(
@@ -269,19 +269,6 @@ export function describeValue(
 ): string | undefined {
   const format = valueFormat(value);
   const lines: string[] = [];
-  if (format === 'jwt') {
-    const token = jwtInfo(value);
-    if (!token) return undefined;
-    lines.push('**JWT**');
-    if (token.expires !== undefined) {
-      lines.push(
-        `${token.expires < now ? 'Expired' : 'Expires'} ${new Date(token.expires).toISOString().replace('.000Z', 'Z')}`,
-      );
-    }
-    lines.push('Header:', fence(token.header));
-    if (token.payload) lines.push('Payload:', fence(token.payload));
-    return lines.join('\n\n');
-  }
   if (format === 'jwks') {
     const keys = jwksKeys(value);
     lines.push(
@@ -322,6 +309,134 @@ export function describeValue(
   }
   if (pem.key) lines.push(`Key: ${pem.key}`);
   return lines.join('\n\n');
+}
+
+/** The language of editors that show a comma-separated list. */
+export const listLanguage = 'apigee-kvm-list';
+
+/** A hover: Markdown and the part of the value it is about. */
+export type ValueHover = { text: string; start: number; end: number };
+
+/**
+ * Describes what lies at `offset` in a value: the part of a JWT, the item of
+ * a list, or the whole certificate, key, or JWKS.
+ */
+export function hoverAt(
+  value: string,
+  offset: number,
+  now = Date.now(),
+): ValueHover | undefined {
+  const start = value.length - value.trimStart().length;
+  const end = value.trimEnd().length;
+  if (offset < start || offset > end) return undefined;
+  const text = value.slice(start, end);
+  const format = valueFormat(text);
+  if (format === 'jwt') return jwtHover(text, offset - start, start, now);
+  if (format === 'list') {
+    const items = listParts(text);
+    const index = items.findIndex(item => offset - start <= item.end);
+    const item = items[index];
+    const lines = [
+      `**List** with ${items.length} items`,
+      items
+        .map(
+          ({ text: name }, position) =>
+            `${position + 1}. ${position === index ? `**${name}**` : name}`,
+        )
+        .join('\n'),
+    ];
+    return {
+      text: lines.join('\n\n'),
+      start: start + item.start,
+      end: start + item.end,
+    };
+  }
+  const description = describeValue(text, now);
+  return description ? { text: description, start, end } : undefined;
+}
+
+/** The hover of the header, payload, or signature of a JWT. */
+function jwtHover(
+  token: string,
+  offset: number,
+  base: number,
+  now: number,
+): ValueHover | undefined {
+  const info = jwtInfo(token);
+  if (!info) return undefined;
+  const [header, payload] = token.split('.');
+  const parts = [
+    { start: 0, end: header.length },
+    { start: header.length + 1, end: header.length + 1 + payload.length },
+    { start: header.length + payload.length + 2, end: token.length },
+  ];
+  const index = parts.findIndex(part => offset <= part.end);
+  const lines: string[] = [];
+  if (index === 0) lines.push('**JWT Header**', fence(info.header));
+  if (index === 1) {
+    lines.push('**JWT Payload**');
+    if (info.expires !== undefined) {
+      lines.push(
+        `${info.expires < now ? 'Expired' : 'Expires'} ${new Date(info.expires).toISOString().replace('.000Z', 'Z')}`,
+      );
+    }
+    lines.push(info.payload ? fence(info.payload) : 'Not JSON.');
+  }
+  if (index === 2) {
+    const alg = typeof info.header.alg === 'string' ? info.header.alg : '';
+    lines.push(
+      '**JWT Signature**',
+      `${alg ? `Signed with ${alg}. ` : ''}The signature is not checked.`,
+    );
+  }
+  return {
+    text: lines.join('\n\n'),
+    start: base + parts[index].start,
+    end: base + parts[index].end,
+  };
+}
+
+/** The items of a comma-separated text, with where each one starts and ends. */
+export function listParts(
+  text: string,
+): { text: string; start: number; end: number }[] {
+  const parts: { text: string; start: number; end: number }[] = [];
+  let start = 0;
+  for (const raw of text.split(',')) {
+    const lead = raw.length - raw.trimStart().length;
+    const item = raw.trim();
+    parts.push({
+      text: item,
+      start: start + lead,
+      end: start + lead + item.length,
+    });
+    start += raw.length + 1;
+  }
+  return parts;
+}
+
+/** Empty and repeated items of a list, which its editor warns about. */
+export function listProblems(
+  text: string,
+): { start: number; end: number; message: string }[] {
+  const seen = new Set<string>();
+  return listParts(text.trimEnd()).flatMap(item => {
+    if (!item.text) {
+      return [
+        {
+          start: Math.max(item.start - 1, 0),
+          end: item.start + 1,
+          message: 'Empty item.',
+        },
+      ];
+    }
+    if (seen.has(item.text)) {
+      const { start, end } = item;
+      return [{ start, end, message: `${item.text} is in the list twice.` }];
+    }
+    seen.add(item.text);
+    return [];
+  });
 }
 
 /** A JSON object as a Markdown code block. */

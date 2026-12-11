@@ -12,6 +12,8 @@ import {
   mapNameError,
   normalizeValue,
   describeValue,
+  hoverAt,
+  listProblems,
   exportFile,
   parseImport,
   pemInfo,
@@ -380,7 +382,7 @@ test('tokens and key sets tell their expiry and keys', () => {
   );
 });
 
-test('hovers describe certificates, tokens, and key sets', () => {
+test('hovers describe certificates and key sets', () => {
   assert.equal(
     describeValue(certificate, valid),
     [
@@ -390,9 +392,6 @@ test('hovers describe certificates, tokens, and key sets', () => {
       'Valid from 2026-12-01 until 2036-11-28 (2524 days left)',
     ].join('\n\n'),
   );
-  const token = describeValue(jwt, valid) ?? '';
-  assert.match(token, /^\*\*JWT\*\*\n\nExpires 2030-01-01T00:00:00Z/);
-  assert.match(token, /"sub": "shop"/);
   assert.equal(
     describeValue(
       '{"keys":[{"kty":"RSA","kid":"a","alg":"RS256","use":"sig"}]}',
@@ -400,6 +399,47 @@ test('hovers describe certificates, tokens, and key sets', () => {
     '**JWKS** with 1 key\n\n- a, RSA, RS256, sig',
   );
   assert.equal(describeValue('{"a":1}'), undefined);
+});
+
+test('hovers of tokens and lists cover the part under the mouse', () => {
+  // A signature with a hyphen counts as one part
+  const token = `${jwt.slice(0, -12)}c2ln-mF0dXJl`;
+  const [header, payload] = token.split('.');
+  const at = (offset: number) => hoverAt(` ${token}\n`, offset, valid);
+  assert.match(
+    at(1)?.text ?? '',
+    /^\*\*JWT Header\*\*\n\n```json\n\{\n {2}"alg": "RS256"/,
+  );
+  assert.deepEqual([at(1)?.start, at(1)?.end], [1, 1 + header.length]);
+  const second = at(header.length + 3);
+  assert.match(
+    second?.text ?? '',
+    /^\*\*JWT Payload\*\*\n\nExpires 2030-01-01T00:00:00Z/,
+  );
+  assert.match(second?.text ?? '', /"sub": "shop"/);
+  const signature = at(token.length - 2);
+  assert.equal(
+    signature?.text,
+    '**JWT Signature**\n\nSigned with RS256. The signature is not checked.',
+  );
+  assert.equal(signature?.end, token.length + 1);
+  assert.equal(signature?.start, header.length + payload.length + 3);
+  assert.equal(at(0), undefined);
+
+  const list = hoverAt('a.example,b.example,c.example', 12);
+  assert.equal(
+    list?.text,
+    '**List** with 3 items\n\n1. a.example\n2. **b.example**\n3. c.example',
+  );
+  assert.deepEqual([list?.start, list?.end], [10, 19]);
+});
+
+test('lists warn about empty and repeated items', () => {
+  assert.deepEqual(listProblems('a,,b,a\n'), [
+    { start: 1, end: 3, message: 'Empty item.' },
+    { start: 5, end: 6, message: 'a is in the list twice.' },
+  ]);
+  assert.deepEqual(listProblems('a, b'), []);
 });
 
 test('exports read back as imports, as apigeecli writes them', () => {

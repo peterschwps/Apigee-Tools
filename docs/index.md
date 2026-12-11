@@ -252,7 +252,6 @@ A dashed line in the warning color leads from an app to an API product that its 
 
 - Each column shows all nodes in the current view. Search or choose a node to narrow the graph.
 - Shared flow calls come from the FlowCallout policies of the deployed revisions. Names set through variables are not resolved, and a FlowCallout counts even when no step runs it.
-- Apigee lists at most 1,000 developers; app owners beyond them show without name or status.
 
 ### Key value maps
 
@@ -276,7 +275,7 @@ A map created with masked values never returns them: its entries show dots and c
 
 **Missing keys:** a key that a KeyValueMapOperations policy of a bundle in your workspace reads, while the bundle is deployed in the environment, but that the map lacks, shows as a row with a warning; its tooltip names the proxy and policy, and clicking it creates the entry. Keys named through variables are not resolved. Proxies cache values, 300 seconds unless `ExpiryTimeInSecs` says otherwise, so they see a change only once their cache expires.
 
-**Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over a JWT its decoded header and payload, and over a JWKS its keys. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
+**Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over the header, payload, or signature of a JWT that part decoded, and over a JWKS its keys. A comma-separated list shows each item in its own color and wraps long lines; its commas stay as they are, and empty or repeated items get a warning. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
 
 **Export** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`; values of masked maps cannot be exported. **Import** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
 

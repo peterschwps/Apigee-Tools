@@ -1593,7 +1593,13 @@ export const styles = css`
     cursor: pointer;
   }
 
-  .kvm-section:hover {
+  .kvm-section.empty {
+    width: fit-content;
+    color: var(--vscode-descriptionForeground);
+    cursor: default;
+  }
+
+  .kvm-section:not(.empty):hover {
     background: var(--vscode-list-hoverBackground);
   }
 
