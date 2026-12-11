@@ -121,6 +121,26 @@ const keepScroll = (event: KeyboardEvent) => {
   if (event.key === ' ') event.preventDefault();
 };
 
+/**
+ * Lets VS Code show its Cut, Copy, and Paste only in text fields, where they
+ * work; elsewhere the context menu shows only the actions a view defines.
+ */
+function setPlainContext(host: HTMLElement, event: Event): void {
+  const editable = event
+    .composedPath()
+    .some(
+      item =>
+        item instanceof HTMLElement &&
+        (item.matches('input, textarea') || item.isContentEditable),
+    );
+  if (editable) delete host.dataset.vscodeContext;
+  else {
+    host.dataset.vscodeContext = JSON.stringify({
+      preventDefaultContextMenuItems: true,
+    });
+  }
+}
+
 class ApigeeDashboard extends LitElement {
   static override properties = {
     snapshot: { state: true },
@@ -300,6 +320,11 @@ class ApigeeDashboard extends LitElement {
       kvmSort: saved?.kvmSort === 'desc' ? 'desc' : 'asc',
       kvmFormats: Array.isArray(saved?.kvmFormats) ? saved.kvmFormats : [],
       kvmProxies: saved?.kvmProxies === true,
+      kvmClosed: Array.isArray(saved?.kvmClosed)
+        ? saved.kvmClosed.filter(
+            (key: unknown) => key === 'environment' || key === 'organization',
+          )
+        : [],
     };
     window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const message = event.data;
@@ -381,7 +406,8 @@ class ApigeeDashboard extends LitElement {
     );
     // VS Code builds the context menu from data-vscode-context of the element
     // that the event targets, which outside the shadow root is this one: a
-    // node of the graph offers Pin and Unpin, anything else the usual menu.
+    // node of the graph offers Pin and Unpin, a text field the usual menu, and
+    // anything else nothing, since Cut, Copy, and Paste do nothing there.
     // The pinned node is always drawn, with its pin, while its pin holds.
     this.addEventListener('contextmenu', event => {
       const node = event
@@ -418,7 +444,7 @@ class ApigeeDashboard extends LitElement {
           preventDefaultContextMenuItems: true,
         });
       } else {
-        delete this.dataset.vscodeContext;
+        setPlainContext(this, event);
       }
     });
   }
@@ -917,6 +943,7 @@ class ApigeeFlow extends LitElement {
     this.syncTooltip = tooltips(this, () =>
       this.renderRoot.querySelector('.tooltip'),
     );
+    this.addEventListener('contextmenu', event => setPlainContext(this, event));
   }
 
   /**

@@ -260,7 +260,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
               ...state.notes,
               {
                 tone: 'warning',
-                text: 'Could not read the workspace policies, so keys that proxies miss are not shown.',
+                text: 'The workspace policies could not be read, so missing keys are not shown.',
               },
             ],
           };
@@ -427,7 +427,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         ? given
         : await vscode.window.showInputBox({
             title: `New Entry in ${map.name}`,
-            prompt: `The key of the entry in ${scopeLabel(map.scope)}`,
+            prompt: 'Enter the key of the new entry',
             value: given,
             validateInput: value => entryNameError(value, existing),
           });
@@ -444,20 +444,21 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       [
         {
           label: `Environment ${environment}`,
+          description: `Only in ${environment}`,
           scope: { kind: 'environment', name: environment } as KvmScope,
         },
         {
           label: 'Organization',
-          description: 'Applies to every environment',
+          description: 'In every environment',
           scope: { kind: 'organization' } as KvmScope,
         },
         {
-          label: 'API Proxy…',
-          description: 'Applies to one proxy in every environment',
+          label: 'API Proxy',
+          description: 'For one proxy, in every environment',
           scope: undefined,
         },
       ],
-      { title, placeHolder: 'Where the map is kept' },
+      { title, placeHolder: 'Choose the scope of the map' },
     );
     if (!where) return;
     let picked = where.scope;
@@ -467,7 +468,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           .filter(row => row.kind === 'apis')
           .map(row => row.name)
           .sort(),
-        { title, placeHolder: 'The API proxy of the map' },
+        { title, placeHolder: 'Choose the API proxy' },
       );
       if (!proxy) return;
       picked = { kind: 'apiProxy', name: proxy };
@@ -476,7 +477,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     const id = (name: string) => kvmMapId(scope, name);
     const name = await vscode.window.showInputBox({
       title,
-      prompt: `The name of the map in ${scopeLabel(scope)}`,
+      prompt: 'Enter the name of the new map',
       validateInput: value =>
         mapNameError(
           value,
@@ -499,7 +500,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           masked: true,
         },
       ],
-      { title, placeHolder: 'Whether Apigee masks the values' },
+      { title, placeHolder: 'Choose whether Apigee masks the values' },
     );
     if (!visibility) return;
     try {
@@ -653,7 +654,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           ? others[0]
           : await vscode.window.showQuickPick(others, {
               title: `Compare ${map.name}`,
-              placeHolder: `The environment to compare ${here.name} with`,
+              placeHolder: 'Choose the environment to compare with',
             });
     }
     if (!other || !state) return;
@@ -947,7 +948,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       })),
       {
         title: `Import into ${map.name}`,
-        placeHolder: 'The entries to write to Apigee',
+        placeHolder: `Choose the entries to write to ${map.name}`,
         canPickMany: true,
       },
     );
@@ -1109,7 +1110,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
             // A masked value cannot be read, only replaced
             await host.files.replace(ref, host.column());
             void vscode.window.showInformationMessage(
-              `${map.name} masks its values. Save a new value to replace the one of ${message.entry}.`,
+              `Enter the new value of ${message.entry} and save it. Its current value is masked.`,
             );
           } else {
             await host.files.open(ref, host.column());

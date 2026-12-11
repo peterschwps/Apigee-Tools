@@ -1549,26 +1549,59 @@ export const styles = css`
     .kvm {
       grid-template-columns: minmax(0, 1fr);
     }
+
+    .kvm-maps {
+      padding: 0 0 12px;
+      border-right: 0;
+      border-bottom: 1px solid var(--at-border);
+    }
   }
 
+  /* The map tree: no card, a line sets it apart from the entries */
   .kvm-maps {
     display: grid;
+    align-content: start;
+    padding-right: 12px;
+    border-right: 1px solid var(--at-border);
+  }
+
+  .kvm-maps-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  /* Section headers as VS Code draws those of its views */
+  .kvm-section {
+    display: flex;
+    align-items: center;
     gap: 2px;
+    height: 22px;
+    margin: 4px 0 0 -4px;
+    padding: 0 4px 0 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--at-text);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    cursor: pointer;
   }
 
-  .kvm-maps .card-head {
-    margin-bottom: 0;
+  .kvm-section:hover {
+    background: var(--vscode-list-hoverBackground);
   }
 
-  /* Proxies name their maps' group in the weight of content */
-  .kvm-maps .group-title.nested {
-    color: var(--at-text-muted);
-    font-weight: normal;
+  .kvm-section vscode-icon {
+    color: inherit;
   }
 
   .kvm-list {
     display: grid;
-    margin: 0 -8px;
+    margin: 0 -6px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -1578,7 +1611,8 @@ export const styles = css`
     align-items: center;
     gap: 6px;
     width: 100%;
-    padding: 3px 8px;
+    height: 22px;
+    padding: 0 6px 0 18px;
     border: 0;
     border-radius: 3px;
     background: none;
@@ -1586,6 +1620,16 @@ export const styles = css`
     font: inherit;
     text-align: left;
     cursor: pointer;
+  }
+
+  .kvm-list.nested .kvm-map {
+    padding-left: 30px;
+  }
+
+  .kvm-proxy {
+    padding-left: 18px;
+    color: var(--at-text-muted);
+    line-height: 22px;
   }
 
   .kvm-map:hover {
@@ -1600,7 +1644,7 @@ export const styles = css`
   }
 
   .kvm-map:focus-visible,
-  .group-toggle:focus-visible {
+  .kvm-section:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: -1px;
   }
@@ -1613,11 +1657,6 @@ export const styles = css`
     white-space: nowrap;
   }
 
-  .kvm-count {
-    color: var(--at-text-muted);
-    font-size: 12px;
-  }
-
   .kvm-lock {
     color: var(--at-text-muted);
   }
@@ -1625,30 +1664,7 @@ export const styles = css`
   .kvm-hint,
   .kvm-hint.loading {
     margin: 0;
-    padding: 3px 0;
-  }
-
-  .group-toggle {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin: 8px 0 0 -4px;
-    padding: 2px 4px 2px 0;
-    border: 0;
-    border-radius: 3px;
-    background: none;
-    color: var(--at-text);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .group-toggle:hover {
-    background: var(--vscode-list-hoverBackground);
-  }
-
-  .group-toggle vscode-icon {
-    color: inherit;
+    padding: 3px 0 3px 18px;
   }
 
   .kvm-main {

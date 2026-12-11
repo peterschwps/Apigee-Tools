@@ -156,12 +156,12 @@
       },
       {
         "command": "apigeeTools.copyKvmEntryThere",
-        "title": "Copy to Compared Environment",
+        "title": "Copy to Other Environment",
         "category": "Apigee Tools"
       },
       {
         "command": "apigeeTools.copyKvmEntryHere",
-        "title": "Copy from Compared Environment",
+        "title": "Copy from Other Environment",
         "category": "Apigee Tools"
       }
     ],

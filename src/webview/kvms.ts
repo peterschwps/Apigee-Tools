@@ -22,6 +22,9 @@ import {
   type StatusInfo,
 } from './deployments';
 
+/** The sections of the map tree that a user can close. */
+export type KvmSection = 'environment' | 'organization';
+
 /** What the tab keeps in the view state. */
 export type KvmView = {
   environment: string;
@@ -33,6 +36,8 @@ export type KvmView = {
   kvmFormats: ValueFormat[];
   /** Whether the maps of API proxies show. */
   kvmProxies: boolean;
+  /** The sections of the map tree that are closed. */
+  kvmClosed: KvmSection[];
 };
 
 export type KvmActions = {
@@ -114,14 +119,18 @@ export function kvmTab(
         ${
           selected
             ? mapPane(snapshot, state, selected, view, actions)
-            : html`<p class="muted kvm-none">No key value maps to display.</p>`
+            : html`<p class="muted kvm-none">No maps.</p>`
         }
       </div>
     </div>
   `;
 }
 
-/** The maps by scope; those of API proxies load once their group opens. */
+/**
+ * The maps by scope, as a tree like VS Code's Explorer: a section per scope
+ * that collapses, and the maps of API proxies, which load once their section
+ * opens, under the name of their proxy.
+ */
 function mapList(
   state: KvmState,
   selected: KvmMap | undefined,
@@ -136,82 +145,109 @@ function mapList(
       proxies.map(map => (map.scope.kind === 'apiProxy' ? map.scope.name : '')),
     ),
   ];
-  const toggle = () => {
+  const closed = (key: KvmSection) => view.kvmClosed.includes(key);
+  const toggle = (key: KvmSection) => {
+    actions.setView({
+      kvmClosed: closed(key)
+        ? view.kvmClosed.filter(item => item !== key)
+        : [...view.kvmClosed, key],
+    });
+  };
+  const toggleProxies = () => {
     actions.setView({ kvmProxies: !view.kvmProxies });
     if (!view.kvmProxies && state.proxies === 'idle') {
       actions.send({ type: 'kvmProxies', organization: state.organization });
     }
   };
   return html`
-    <nav class="card kvm-maps" aria-label="Key value maps">
-      <div class="card-head">
+    <nav class="kvm-maps" aria-label="Key value maps">
+      <div class="kvm-maps-head">
         <h3>Maps</h3>
         ${iconButton('add', 'New Map', () =>
           actions.send({ type: 'kvmNewMap', organization: state.organization }),
         )}
       </div>
-      ${group(`Environment ${state.environment}`, of('environment'), selected, actions)}
-      ${group('Organization', of('organization'), selected, actions)}
-      <button
-        class="group-toggle"
-        aria-expanded=${view.kvmProxies ? 'true' : 'false'}
-        @click=${toggle}
-      >
-        <vscode-icon
-          name=${view.kvmProxies ? 'chevron-down' : 'chevron-right'}
-          size="14"
-        ></vscode-icon>
-        API Proxies
-      </button>
-      ${
-        view.kvmProxies
-          ? html`
-              ${byProxy.map(proxy =>
-                group(
-                  proxy,
-                  proxies.filter(
-                    map =>
-                      map.scope.kind === 'apiProxy' && map.scope.name === proxy,
-                  ),
-                  selected,
-                  actions,
-                  true,
+      ${section(
+        `Environment ${state.environment}`,
+        !closed('environment'),
+        () => toggle('environment'),
+        list(of('environment'), selected, actions),
+      )}
+      ${section(
+        'Organization',
+        !closed('organization'),
+        () => toggle('organization'),
+        list(of('organization'), selected, actions),
+      )}
+      ${section(
+        'API Proxies',
+        view.kvmProxies,
+        toggleProxies,
+        html`
+          ${byProxy.map(
+            proxy => html`
+              <div class="kvm-proxy">${proxy}</div>
+              ${list(
+                proxies.filter(
+                  map =>
+                    map.scope.kind === 'apiProxy' && map.scope.name === proxy,
                 ),
+                selected,
+                actions,
+                true,
               )}
-              ${
-                state.proxies !== 'loaded'
-                  ? html`<div class="kvm-hint loading" role="status">
-                      <vscode-progress-ring></vscode-progress-ring>Checking API
-                      proxies…
-                    </div>`
-                  : byProxy.length
-                    ? nothing
-                    : html`<p class="muted kvm-hint">No API proxy has maps.</p>`
-              }
-            `
-          : nothing
-      }
+            `,
+          )}
+          ${
+            state.proxies !== 'loaded'
+              ? html`<div class="kvm-hint loading" role="status">
+                  <vscode-progress-ring></vscode-progress-ring>Checking API
+                  proxies…
+                </div>`
+              : byProxy.length
+                ? nothing
+                : html`<p class="muted kvm-hint">No maps.</p>`
+          }
+        `,
+      )}
     </nav>
   `;
 }
 
-function group(
+/** A section of the tree, which its header opens and closes. */
+function section(
   title: string,
+  open: boolean,
+  toggle: () => void,
+  content: unknown,
+) {
+  return html`
+    <button
+      class="kvm-section"
+      aria-expanded=${open ? 'true' : 'false'}
+      @click=${toggle}
+    >
+      <vscode-icon
+        name=${open ? 'chevron-down' : 'chevron-right'}
+        size="14"
+      ></vscode-icon>
+      ${title}
+    </button>
+    ${open ? content : nothing}
+  `;
+}
+
+function list(
   maps: KvmMap[],
   selected: KvmMap | undefined,
   actions: KvmActions,
   nested = false,
 ) {
-  return html`
-    <div class="group-title ${nested ? 'nested' : ''}">${title}</div>
-    ${
-      maps.length
-        ? html`<ul class="kvm-list">
-            ${maps.map(map => mapItem(map, map.id === selected?.id, actions))}
-          </ul>`
-        : html`<p class="muted kvm-hint">None</p>`
-    }
-  `;
+  return maps.length
+    ? html`<ul class="kvm-list ${nested ? 'nested' : ''}">
+        ${maps.map(map => mapItem(map, map.id === selected?.id, actions))}
+      </ul>`
+    : html`<p class="muted kvm-hint">No maps.</p>`;
 }
 
 function mapItem(map: KvmMap, current: boolean, actions: KvmActions) {
@@ -230,7 +266,7 @@ function mapItem(map: KvmMap, current: boolean, actions: KvmActions) {
               name="lock"
               size="14"
               class="kvm-lock"
-              data-tooltip="Masks its values"
+              data-tooltip="Masked values"
             ></vscode-icon>`
           : nothing
       }
@@ -247,10 +283,10 @@ function mapItem(map: KvmMap, current: boolean, actions: KvmActions) {
                   >Reading…</span
                 ></span
               >`
-            : html`<span class="kvm-count"
+            : html`<vscode-badge variant="counter"
                 >${count}<span class="sr-only">
                   ${count === 1 ? 'entry' : 'entries'}</span
-                ></span
+                ></vscode-badge
               >`
       }
     </button>
@@ -394,7 +430,7 @@ function mapPane(
                 </button>`
               : nothing
           }
-          ${iconButton('desktop-download', 'Export to a File', () =>
+          ${iconButton('cloud-download', 'Export to a File', () =>
             actions.send({ type: 'kvmExport', organization, map: map.id }),
           )}
           ${iconButton('cloud-upload', 'Import from a File', () =>
@@ -447,7 +483,7 @@ const differences: Readonly<
   missing: environment => ({ label: `Not in ${environment}`, ...signs.none }),
   only: environment => ({ label: `Only in ${environment}`, ...signs.differs }),
   unknown: () => ({
-    label: 'Masked, so the values cannot be compared',
+    label: 'Masked values cannot be compared',
     ...signs.unknown,
   }),
 };
@@ -557,8 +593,8 @@ function entryTable(
                     <td class="empty" colspan=${columns}>
                       ${
                         map.entries?.length
-                          ? 'No results match the current filters.'
-                          : 'No entries yet.'
+                          ? 'No matching entries.'
+                          : 'No entries.'
                       }
                     </td>
                   </tr>
