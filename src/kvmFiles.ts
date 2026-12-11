@@ -188,10 +188,14 @@ export function registerKvmFiles(
         ref.key,
       );
       const before = known.get(uri.toString());
-      const state: Known = {
-        value,
-        mtime: before && before.value === value ? before.mtime : Date.now(),
-      };
+      // Apigee sends asterisks for the values of a masked map: the document
+      // opens empty, and saving replaces the value
+      const state: Known = /^\*+$/.test(value)
+        ? { mtime: before?.mtime ?? Date.now(), pending: 'replace' }
+        : {
+            value,
+            mtime: before && before.value === value ? before.mtime : Date.now(),
+          };
       known.set(uri.toString(), state);
       return state;
     } catch (error) {
@@ -482,11 +486,11 @@ export function registerKvmFiles(
       await show(entryUri(ref), column, false);
     },
     async replace(ref, column) {
-      known.set(entryUri(ref).toString(), {
-        mtime: Date.now(),
-        pending: 'replace',
-      });
-      await show(entryUri(ref), column, false);
+      const uri = entryUri(ref);
+      known.set(uri.toString(), { mtime: Date.now(), pending: 'replace' });
+      // An editor that still shows the masked value reads the empty one
+      fileChanged.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+      await show(uri, column, false);
     },
     remove,
     onDidChange: entryChanged.event,

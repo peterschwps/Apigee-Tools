@@ -46,8 +46,11 @@ export type KvmTabHost = {
   snapshot(): Snapshot;
   /** Finds the bundles in the workspace. */
   scanWorkspace(): Promise<{ kind: Kind; name: string; directory: string }[]>;
-  /** A client that gives up when `signal` aborts. */
-  client(signal?: AbortSignal): Promise<ApigeeClient>;
+  /**
+   * A client that gives up when `signal` aborts and sends at most
+   * `concurrency` requests at a time.
+   */
+  client(signal?: AbortSignal, concurrency?: number): Promise<ApigeeClient>;
   send(message: HostMessage): void;
   /** The editor column beside the dashboard. */
   column(): vscode.ViewColumn;
@@ -73,14 +76,13 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Lists an entry; a secret's value and a masked one stay in the host. */
+/** Lists an entry; a masked value says nothing and stays in the host. */
 export function kvmEntry(
   { name, value }: KeyValueEntry,
   masked?: boolean,
 ): KvmEntry {
-  if (masked) return { name, format: 'text', secret: true, facts: [] };
-  const info = inspectValue(name, value);
-  return { name, ...info, ...(!info.secret && { value }) };
+  if (masked) return { name, format: 'text', facts: [] };
+  return { name, ...inspectValue(value), value };
 }
 
 const byName = (a: { name: string }, b: { name: string }) =>
@@ -121,7 +123,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
   // The maps being read, so that choosing one twice reads it once
   let reads = new Map<string, Promise<void>>();
   let postTimer: ReturnType<typeof setTimeout> | undefined;
-  // The values of a comparison, secrets included, which stay in the host
+  // The values of a comparison, which stay in the host
   let comparison:
     | {
         map: string;
@@ -172,11 +174,24 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     key,
   });
 
-  /** Loads the maps of an environment and of the organization. */
-  async function load(environment: string, first?: string): Promise<void> {
+  /**
+   * Loads the maps of an environment and of the organization. The maps of
+   * API proxies apply to every environment, so they stay unless `refresh`.
+   */
+  async function load(
+    environment: string,
+    first?: string,
+    refresh = false,
+  ): Promise<void> {
     const snapshot = host.snapshot();
     const organization = snapshot.organization;
     if (!organization || !vscode.workspace.isTrusted) return;
+    const kept =
+      !refresh &&
+      state?.organization === organization &&
+      state.proxies === 'loaded'
+        ? state.maps.filter(map => map.scope.kind === 'apiProxy')
+        : undefined;
     controller?.abort();
     const current = new AbortController();
     controller = current;
@@ -186,7 +201,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       environment,
       loading: true,
       maps: [],
-      proxies: 'idle',
+      proxies: kept ? 'loaded' : 'idle',
       uses: [],
       notes: [],
     };
@@ -219,7 +234,12 @@ export function kvmTab(host: KvmTabHost): KvmTab {
             .map(name => ({ id: kvmMapId(scope, name), scope, name })),
         );
       });
-      state = { ...state, loading: false, maps, notes };
+      state = {
+        ...state,
+        loading: false,
+        maps: [...maps, ...(kept ?? [])],
+        notes,
+      };
       post();
 
       // Missing keys are supplemental. A slow workspace scan must not hold up
@@ -329,39 +349,48 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       .map(row => row.name)
       .sort();
     try {
-      const client = await host.client(current.signal);
-      const lists = await Promise.allSettled(
-        proxies.map(name =>
-          client.keyValueMaps(organization, { kind: 'apiProxy', name }),
-        ),
+      // One request per proxy, so more at a time than elsewhere; each proxy's
+      // maps show as soon as they arrive
+      const client = await host.client(current.signal, 10);
+      let failed = 0;
+      await Promise.all(
+        proxies.map(async name => {
+          const scope: KvmScope = { kind: 'apiProxy', name };
+          let names: string[];
+          try {
+            names = await client.keyValueMaps(organization, scope);
+          } catch (error) {
+            // Configurable proxies have no maps of their own, which Apigee
+            // reports as a client error; only other failures are worth a note
+            const status = error instanceof ApigeeError ? error.status : 0;
+            if (!status || status >= 500 || status === 403 || status === 429) {
+              failed++;
+            }
+            return;
+          }
+          if (current.signal.aborted || !state || !names.length) return;
+          const maps = [...names]
+            .sort()
+            .map(map => ({ id: kvmMapId(scope, map), scope, name: map }));
+          state = {
+            ...state,
+            maps: [...state.maps, ...maps].sort(
+              (a, b) =>
+                Number(a.scope.kind === 'apiProxy') -
+                  Number(b.scope.kind === 'apiProxy') ||
+                (a.scope.kind === 'apiProxy' && b.scope.kind === 'apiProxy'
+                  ? a.scope.name.localeCompare(b.scope.name)
+                  : 0),
+            ),
+          };
+          schedulePost();
+          await Promise.all(maps.map(map => read(map.id, current)));
+        }),
       );
       if (current.signal.aborted || !state) return;
-      const maps: KvmMap[] = [];
-      // Configurable proxies have no maps of their own, which Apigee reports
-      // as a client error; only other failures are worth a note
-      let failed = 0;
-      lists.forEach((list, index) => {
-        const scope: KvmScope = { kind: 'apiProxy', name: proxies[index] };
-        if (list.status === 'fulfilled') {
-          maps.push(
-            ...[...list.value]
-              .sort()
-              .map(name => ({ id: kvmMapId(scope, name), scope, name })),
-          );
-        } else if (
-          !(list.reason instanceof ApigeeError) ||
-          !list.reason.status ||
-          list.reason.status >= 500 ||
-          list.reason.status === 403 ||
-          list.reason.status === 429
-        ) {
-          failed++;
-        }
-      });
       state = {
         ...state,
         proxies: 'loaded',
-        maps: [...state.maps, ...maps],
         notes: failed
           ? [
               ...state.notes,
@@ -373,7 +402,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
           : state.notes,
       };
       post();
-      await Promise.all(maps.map(map => read(map.id, current)));
     } catch (error) {
       if (current.signal.aborted || !state) return;
       state = {
@@ -810,7 +838,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     vscode.window.setStatusBarMessage(`Copied ${key} to ${environment}`, 5000);
   }
 
-  /** Writes a map to a file, after a warning when it holds secrets. */
+  /** Writes a map to a file; masked values cannot be read, so not exported. */
   async function exportMap(map: KvmMap): Promise<void> {
     if (!state) return;
     const { organization } = state;
@@ -838,19 +866,6 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       void vscode.window.showErrorMessage(
         `${map.name} masks its values, so they cannot be exported.`,
       );
-      return;
-    }
-    const secrets = entries.filter(
-      entry => inspectValue(entry.name, entry.value).secret,
-    ).length;
-    if (
-      secrets &&
-      !(await confirm(
-        `Export ${map.name} with ${secrets} secret ${secrets === 1 ? 'value' : 'values'}?`,
-        'The file holds every value in plain text.',
-        'Export',
-      ))
-    ) {
       return;
     }
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
@@ -1028,6 +1043,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
         await load(
           message.environment,
           typeof message.map === 'string' ? message.map : undefined,
+          message.reload === true,
         );
         return;
       }
@@ -1104,7 +1120,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     },
     post,
     reload() {
-      if (state) void load(state.environment);
+      if (state) void load(state.environment, undefined, true);
     },
     reset() {
       controller?.abort();

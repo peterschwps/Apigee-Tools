@@ -78,8 +78,8 @@ The flow view should show:
 
 The Key Value Maps tab should show:
 
-- In eval, `shop-settings` holds a value of every format: JSON, a JWKS, XML, certificates and a public key, a URL, a list, a number, and flags. `checkout.legacy-config` is invalid JSON, `partner.ca` a certificate whose line breaks were lost, which Repair PEM fixes, and `legacy.cert` a certificate that expired a day after it was made. `payments.client-secret` and `backend.credentials` are hidden as secrets.
-- `payments-vault` masks its values: an entry opens empty, and saving replaces its value.
+- In eval, `shop-settings` holds a value of every format: JSON, a JWKS, XML, certificates and a public key, a URL, a list, a number, and flags. `checkout.legacy-config` is invalid JSON, `partner.ca` a certificate whose line breaks were lost, which Repair PEM fixes, and `legacy.cert` a certificate that expired a day after it was made.
+- `payments-vault` masks its values: its entries show dots and cannot be opened; **Replace Value** in the context menu replaces one.
 - In test, `shipping.carrier` is missing: `shipping` reads it there, so the row warns.
 - Comparing `shop-settings` of eval with test: `cors.origins` is the same, `checkout.config` and `payments.url` differ, and most entries exist only in eval.
 - The organization has `shop-global`; API Proxies shows `orders-config` of `orders-v1`.

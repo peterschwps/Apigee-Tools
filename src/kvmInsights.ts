@@ -25,7 +25,7 @@ export function registerKvmInsights(
   const check = (document: vscode.TextDocument) => {
     if (document.uri.scheme !== scheme) return;
     const text = document.getText();
-    const { format, problem } = inspectValue('', text);
+    const { format, problem } = inspectValue(text);
     if (!problem || !checked.has(format)) {
       diagnostics.delete(document.uri);
       return;

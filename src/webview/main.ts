@@ -412,6 +412,7 @@ class ApigeeDashboard extends LitElement {
           map: entry.dataset.map,
           entry: entry.dataset.entry,
           kvmListed: entry.dataset.listed === 'true',
+          kvmMasked: entry.dataset.masked === 'true',
           kvmCopyThere: entry.dataset.copyThere === 'true',
           kvmCopyHere: entry.dataset.copyHere === 'true',
           preventDefaultContextMenuItems: true,

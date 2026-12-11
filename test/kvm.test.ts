@@ -68,7 +68,7 @@ test('values are recognized by their content', () => {
 });
 
 test('broken JSON is still JSON, with a place but without the value', () => {
-  const info = inspectValue('config', '{\n  "secret": "s3cr3t",\n}');
+  const info = inspectValue('{\n  "secret": "s3cr3t",\n}');
   assert.equal(info.format, 'json');
   assert.deepEqual(info.problem, {
     sign: 'warning',
@@ -84,27 +84,10 @@ test('broken JSON is still JSON, with a place but without the value', () => {
   assert.equal(jsonError('{"a":[1,{"b":null}],"c":-0.5e+3}'), undefined);
 });
 
-test('secrets are recognized by content, then by name', () => {
-  const secret = (name: string, value: string) =>
-    inspectValue(name, value).secret;
-  assert.equal(
-    secret(
-      'signing',
-      '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----',
-    ),
-    true,
-  );
-  assert.equal(secret('token', jwt), true);
-  assert.equal(secret('backend', 'c2hvcDpzM2NyM3Q='), true);
-  assert.equal(secret('idp', '{"client_id":"a","client_secret":"b"}'), true);
-  assert.equal(secret('signing', '{"keys":[{"kty":"RSA","d":"x"}]}'), true);
-  assert.equal(secret('backend.password', 's3cr3t'), true);
-  assert.equal(secret('partner-api-key', 'k7Qx2'), true);
-  assert.equal(secret('token.url', 'https://idp.example.com/token'), false);
-  assert.equal(secret('feature.flag', 'true'), false);
-  assert.equal(secret('config', '{"limits":{"maxItems":50}}'), false);
-  assert.deepEqual(inspectValue('origins', 'a.com,b.com,c.com').facts, [
-    '3 items',
+test('lists and Base64 credentials say what they hold', () => {
+  assert.deepEqual(inspectValue('a.com,b.com,c.com').facts, ['3 items']);
+  assert.deepEqual(inspectValue('c2hvcDpzM2NyM3Q=').facts, [
+    'Base64-encoded user and password',
   ]);
 });
 
@@ -336,28 +319,25 @@ VCH2RGHJSQOJUiB1bydTVmY7jpMq6bb7Fe5tVJI8KUZlPo0d3cs0v8Fk1qitYKY=
 const valid = Date.parse('2030-01-01');
 
 test('certificates tell their subject and expiry', () => {
-  const info = inspectValue('partner.cert', certificate, valid);
+  const info = inspectValue(certificate, valid);
   assert.equal(info.format, 'certificate');
-  assert.equal(info.secret, false);
   assert.deepEqual(info.facts, [
     'CN=partner.example.com, O=Example',
     'Valid until 2036-11-28',
   ]);
   assert.equal(info.problem, undefined);
   assert.deepEqual(
-    inspectValue('partner.cert', certificate, Date.parse('2036-11-20')).problem,
+    inspectValue(certificate, Date.parse('2036-11-20')).problem,
     {
       sign: 'warning',
       message: 'The certificate expires in 9 days, on 2036-11-28.',
     },
   );
   assert.deepEqual(
-    inspectValue('partner.cert', certificate, Date.parse('2037-01-01')).problem,
+    inspectValue(certificate, Date.parse('2037-01-01')).problem,
     { sign: 'error', message: 'The certificate expired on 2036-11-28.' },
   );
-  assert.deepEqual(inspectValue('jwt.key', publicKey, valid).facts, [
-    'EC prime256v1',
-  ]);
+  assert.deepEqual(inspectValue(publicKey, valid).facts, ['EC prime256v1']);
 });
 
 test('broken PEM layouts are recognized and repaired', () => {
@@ -369,7 +349,7 @@ test('broken PEM layouts are recognized and repaired', () => {
   for (const broken of [oneLine, indented, squeezed]) {
     assert.equal(pemInfo(broken).broken, true, broken);
     assert.equal(
-      inspectValue('cert', broken, valid).problem?.message,
+      inspectValue(broken, valid).problem?.message,
       'The line breaks or headers of the PEM block are broken. Repair PEM in the editor fixes them.',
     );
     assert.equal(repairPem(broken), certificate);
@@ -380,26 +360,22 @@ test('broken PEM layouts are recognized and repaired', () => {
     `${certificate}\n${publicKey}`,
   );
   assert.deepEqual(
-    inspectValue(
-      'cert',
-      '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----',
-    ).problem,
+    inspectValue('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----')
+      .problem,
     { sign: 'warning', message: 'The PEM block cannot be read.' },
   );
 });
 
 test('tokens and key sets tell their expiry and keys', () => {
-  const expired = inspectValue('token', jwt, Date.parse('2031-01-01'));
+  const expired = inspectValue(jwt, Date.parse('2031-01-01'));
   assert.deepEqual(expired.facts, ['Expires 2030-01-01']);
   assert.deepEqual(expired.problem, {
     sign: 'warning',
     message: 'The token expired on 2030-01-01.',
   });
   assert.deepEqual(
-    inspectValue(
-      'keys',
-      '{"keys":[{"kty":"RSA","kid":"a"},{"kty":"EC","kid":"b"}]}',
-    ).facts,
+    inspectValue('{"keys":[{"kty":"RSA","kid":"a"},{"kty":"EC","kid":"b"}]}')
+      .facts,
     ['2 keys: a, b'],
   );
 });

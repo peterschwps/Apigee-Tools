@@ -1658,20 +1658,27 @@ export const styles = css`
   }
 
   .kvm-title {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
     min-width: 0;
-  }
-
-  .kvm-title h3 {
     overflow-wrap: anywhere;
   }
 
+  /* A long key ends in an ellipsis before the next column; its tooltip has it all */
   .kvm-entry {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+  }
+
+  .kvm-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kvm-entry > :not(.kvm-name) {
+    flex: none;
   }
 
   /* Fixed columns, so that long values end in an ellipsis */

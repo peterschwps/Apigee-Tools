@@ -181,9 +181,12 @@ export function registerDashboard(
     context,
     snapshot: () => snapshot,
     scanWorkspace: host.scanWorkspace,
-    client: async signal => {
+    client: async (signal, concurrency) => {
       const current = (session ??= await startSession());
-      return apigeeClient(current.tokens, current.base, { signal });
+      return apigeeClient(current.tokens, current.base, {
+        signal,
+        concurrency,
+      });
     },
     send,
     column: () =>
@@ -296,6 +299,11 @@ export function registerDashboard(
   context.subscriptions.push(
     vscode.commands.registerCommand(
       'apigeeTools.openKvmEntry',
+      entryCommand('kvmOpen'),
+    ),
+    // Opening an entry of a masked map replaces its value
+    vscode.commands.registerCommand(
+      'apigeeTools.replaceKvmEntry',
       entryCommand('kvmOpen'),
     ),
     vscode.commands.registerCommand(

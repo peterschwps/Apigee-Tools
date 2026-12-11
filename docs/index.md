@@ -260,7 +260,7 @@ A dashed line in the warning color leads from an app to an API product that its 
 
 The format is recognized from the value: JSON, a key set (JWKS), XML, a certificate, a public or private key, other PEM blocks, a JWT, a URL, a comma-separated list, a number, a boolean, or text. A warning marks invalid JSON, a PEM block with broken line breaks, and a certificate that expires within 30 days; an error marks an expired certificate. Hovering over the format icon names it and adds details, such as the number of list items or a certificate's subject and end date.
 
-Values that look like secrets show as dots: private keys, JWTs, Base64 of a user and password, JSON with `private_key`, `client_secret`, or `password`, and values whose name contains secret, password, pwd, token, api-key, private, or credential. The dashboard never receives these values; the editor shows them when you open the entry. A map that masks its values returns none: its entries open empty, and saving replaces the value.
+A map created with masked values never returns them: its entries show dots and cannot be opened. **Replace Value** in the context menu of an entry opens an empty editor, and saving replaces the value.
 
 **Editing:** a name opens the value in an editor beside the dashboard, as it is stored. **Format Value** in the editor's title bar formats JSON and XML; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written. Saving writes the value to Apigee, also when VS Code saves automatically:
 
@@ -278,7 +278,7 @@ Values that look like secrets show as dots: private keys, JWTs, Base64 of a user
 
 **Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over a JWT its decoded header and payload, and over a JWKS its keys. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
 
-**Export to a File** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`, after a warning if it holds secrets; values of masked maps cannot be exported. **Import from a File** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
+**Export to a File** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`; values of masked maps cannot be exported. **Import from a File** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
 
 ### Settings
 
@@ -300,7 +300,7 @@ Data loads when you open the dashboard, also when VS Code restores it after a re
 
 The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads at most 200 revisions per load, recent deployments first, and each revision once per session; a notice says when a refresh reads more. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
 
-The Key Value Maps tab reads the maps of the chosen environment and of the organization when it opens, and the entries of each map; the maps of API proxies only once you open them. Values that look like secrets stay in the memory of the extension, as do the values that a comparison reads. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
+The Key Value Maps tab reads the maps of the chosen environment and of the organization when it opens, and the entries of each map; the maps of API proxies only once you open them. The values that a comparison reads stay in the memory of the extension. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
 
 In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
 

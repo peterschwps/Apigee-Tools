@@ -18,8 +18,6 @@ export const maxKeyBytes = 2 * 1024;
 /** What the dashboard learns about a value. */
 export type ValueInfo = {
   format: ValueFormat;
-  /** A secret's value stays in the extension host. */
-  secret: boolean;
   /** What is wrong with the value, such as invalid JSON. */
   problem?: { sign: 'warning' | 'error'; message: string };
   /** Short descriptions for the tooltip, such as "3 items". */
@@ -32,11 +30,6 @@ const xmlStart = /^\s*<(?:[A-Za-z_?]|!--)/;
 const pemStart = /-----\s*BEGIN/;
 const url = /^https?:\/\/\S+$/i;
 
-// Names that usually hold secrets; formats like URLs never are one
-const secretName =
-  /secret|passw(?:or)?d|pwd|token|api[-_.]?key|private|credential/i;
-const secretField = /"(?:private_key|client_secret|password|secret)"\s*:/;
-
 /** Certificates this close to their end get a warning. */
 const expiringDays = 30;
 const day = 24 * 60 * 60 * 1000;
@@ -45,27 +38,19 @@ const day = 24 * 60 * 60 * 1000;
 const dateOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /**
- * Tells what a value holds and whether it looks like a secret. Certificates
- * and tokens are judged by their dates as of `now`.
+ * Tells what a value holds. Certificates and tokens are judged by their
+ * dates as of `now`.
  */
-export function inspectValue(
-  name: string,
-  value: string,
-  now = Date.now(),
-): ValueInfo {
+export function inspectValue(value: string, now = Date.now()): ValueInfo {
   const format = valueFormat(value);
-  const info: ValueInfo = { format, secret: false, facts: [] };
-
-  // Judge the content first, then the name of plain values
+  const info: ValueInfo = { format, facts: [] };
   switch (format) {
     case 'json': {
       const error = jsonError(value);
       if (error) info.problem = { sign: 'warning', message: error };
-      info.secret = secretField.test(value) || secretName.test(name);
       break;
     }
     case 'jwt': {
-      info.secret = true;
       const expires = jwtInfo(value)?.expires;
       if (expires !== undefined) {
         info.facts.push(`Expires ${dateOf(expires)}`);
@@ -84,14 +69,9 @@ export function inspectValue(
     case 'text':
       if (basicCredentials(value)) {
         info.facts.push('Base64-encoded user and password');
-        info.secret = true;
-      } else {
-        info.secret = secretName.test(name);
       }
       break;
     case 'jwks': {
-      // Private keys carry their private exponent or scalar as "d"
-      info.secret = /"d"\s*:/.test(value) || secretName.test(name);
       const keys = jwksKeys(value);
       info.facts.push(
         `${keys.length} ${keys.length === 1 ? 'key' : 'keys'}${
@@ -106,7 +86,6 @@ export function inspectValue(
     case 'publicKey':
     case 'privateKey':
     case 'pem': {
-      info.secret = format === 'privateKey' || secretName.test(name);
       const pem = pemInfo(value);
       const { certificate, key } = pem;
       if (certificate) {

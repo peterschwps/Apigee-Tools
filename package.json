@@ -145,6 +145,11 @@
         "category": "Apigee Tools"
       },
       {
+        "command": "apigeeTools.replaceKvmEntry",
+        "title": "Replace Value",
+        "category": "Apigee Tools"
+      },
+      {
         "command": "apigeeTools.deleteKvmEntry",
         "title": "Delete Entry",
         "category": "Apigee Tools"
@@ -180,6 +185,10 @@
         },
         {
           "command": "apigeeTools.openKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.replaceKvmEntry",
           "when": "false"
         },
         {
@@ -225,7 +234,12 @@
         },
         {
           "command": "apigeeTools.openKvmEntry",
-          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed && !kvmMasked",
+          "group": "entry@1"
+        },
+        {
+          "command": "apigeeTools.replaceKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed && kvmMasked",
           "group": "entry@1"
         },
         {

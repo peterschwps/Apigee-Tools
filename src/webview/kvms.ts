@@ -164,28 +164,32 @@ function mapList(
         API Proxies
       </button>
       ${
-        !view.kvmProxies
-          ? nothing
-          : state.proxies !== 'loaded'
-            ? html`<div class="kvm-hint loading" role="status">
-                <vscode-progress-ring></vscode-progress-ring>Checking API
-                proxies…
-              </div>`
-            : byProxy.length
-              ? byProxy.map(proxy =>
-                  group(
-                    proxy,
-                    proxies.filter(
-                      map =>
-                        map.scope.kind === 'apiProxy' &&
-                        map.scope.name === proxy,
-                    ),
-                    selected,
-                    actions,
-                    true,
+        view.kvmProxies
+          ? html`
+              ${byProxy.map(proxy =>
+                group(
+                  proxy,
+                  proxies.filter(
+                    map =>
+                      map.scope.kind === 'apiProxy' && map.scope.name === proxy,
                   ),
-                )
-              : html`<p class="muted kvm-hint">No API proxy has maps.</p>`
+                  selected,
+                  actions,
+                  true,
+                ),
+              )}
+              ${
+                state.proxies !== 'loaded'
+                  ? html`<div class="kvm-hint loading" role="status">
+                      <vscode-progress-ring></vscode-progress-ring>Checking API
+                      proxies…
+                    </div>`
+                  : byProxy.length
+                    ? nothing
+                    : html`<p class="muted kvm-hint">No API proxy has maps.</p>`
+              }
+            `
+          : nothing
       }
     </nav>
   `;
@@ -251,18 +255,6 @@ function mapItem(map: KvmMap, current: boolean, actions: KvmActions) {
       }
     </button>
   </li>`;
-}
-
-/** Where a map is kept, as its subtitle says. */
-function scopeOf(map: KvmMap): string {
-  switch (map.scope.kind) {
-    case 'organization':
-      return 'Organization';
-    case 'environment':
-      return `Environment ${map.scope.name}`;
-    case 'apiProxy':
-      return `API Proxy ${map.scope.name}`;
-  }
 }
 
 /** A key that deployed policies read but the map lacks, with its readers. */
@@ -378,10 +370,7 @@ function mapPane(
     </div>
     <section class="card">
       <div class="card-head">
-        <div class="kvm-title">
-          <h3>${map.name}</h3>
-          <span class="muted">${scopeOf(map)}</span>
-        </div>
+        <h3 class="kvm-title">${map.name}</h3>
         <div class="details-actions">
           ${iconButton('add', 'New Entry', () =>
             actions.send({ type: 'kvmNewEntry', organization, map: map.id }),
@@ -628,9 +617,8 @@ function entryRow(
 ) {
   const format = formats[entry.format];
   const formatTip = [format.label, ...entry.facts].join('\n');
-  const hiddenTip = map.masked
-    ? 'Apigee masks the values of this map. Open the entry to replace its value.'
-    : 'Hidden, as it looks like a secret. Open the entry to see it.';
+  const maskedTip =
+    'Apigee masks the values of this map. Right-click to replace the value.';
   const difference = compare?.entries.find(
     item => item.name === entry.name,
   )?.difference;
@@ -639,23 +627,32 @@ function entryRow(
       data-map=${map.id}
       data-entry=${entry.name}
       data-listed="true"
+      data-masked=${map.masked ? 'true' : nothing}
       data-copy-there=${difference === 'differs' || difference === 'missing' ? 'true' : nothing}
       data-copy-here=${difference === 'differs' ? 'true' : nothing}
     >
       <th scope="row">
         <span class="kvm-entry">
-          <button
-            class="link"
-            @click=${() =>
-              actions.send({
-                type: 'kvmOpen',
-                organization,
-                map: map.id,
-                entry: entry.name,
-              })}
-          >
-            ${entry.name}
-          </button>
+          ${
+            // A masked value cannot be read, so there is nothing to open
+            map.masked
+              ? html`<span class="kvm-name" data-tooltip=${entry.name}
+                  >${entry.name}</span
+                >`
+              : html`<button
+                  class="link kvm-name"
+                  data-tooltip=${entry.name}
+                  @click=${() =>
+                    actions.send({
+                      type: 'kvmOpen',
+                      organization,
+                      map: map.id,
+                      entry: entry.name,
+                    })}
+                >
+                  ${entry.name}
+                </button>`
+          }
           ${
             entry.problem
               ? html`<span data-tooltip=${entry.problem.message}
@@ -675,9 +672,9 @@ function entryRow(
       </td>
       <td class="kvm-value">
         ${
-          entry.value === undefined
-            ? html`<span class="muted" data-tooltip=${hiddenTip}
-                >${hidden}<span class="sr-only">${hiddenTip}</span></span
+          map.masked || entry.value === undefined
+            ? html`<span class="muted" data-tooltip=${maskedTip}
+                >${hidden}<span class="sr-only">${maskedTip}</span></span
               >`
             : entry.value
         }

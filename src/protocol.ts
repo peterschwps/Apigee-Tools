@@ -191,9 +191,8 @@ export type KeyRef = { app: string; key: number };
 export type KvmEntry = {
   name: string;
   format: ValueFormat;
-  /** For the preview and the search; absent for secrets and masked values. */
+  /** For the preview and the search; absent for masked values. */
   value?: string;
-  secret: boolean;
   /** What is wrong with the value, such as invalid JSON. */
   problem?: { sign: 'warning' | 'error'; message: string };
   /** Short descriptions for the tooltip, such as "3 items". */
