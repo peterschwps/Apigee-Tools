@@ -1,5 +1,6 @@
-// Entries of key value maps as documents: an editor shows a value as it is
-// stored, and saving writes it back to Apigee in its compact form.
+// Entries of key value maps as documents: an editor shows a value, saving
+// keeps the change, and only Update Value writes it to Apigee, in its compact
+// form. A change that the editor closes with asks to be written or dropped.
 import * as vscode from 'vscode';
 import { ApigeeError, type ApigeeClient } from './apigee';
 import { formatError, formatValue, languageOf, normalizeValue } from './kvm';
@@ -42,10 +43,27 @@ export type KvmFiles = {
 
 /**
  * The value a document was read from and when it last changed. A pending
- * document has no value yet: its save creates the entry or replaces a
- * masked value.
+ * document has no value yet: its update creates the entry or replaces a
+ * masked value. A draft is a saved change that is not in Apigee yet.
  */
-type Known = { value?: string; mtime: number; pending?: 'create' | 'replace' };
+type Known = {
+  value?: string;
+  mtime: number;
+  pending?: 'create' | 'replace';
+  draft?: string;
+};
+
+/** Where a map applies, for a sentence such as "… in eval". */
+function placeOf(scope: KvmScope): string {
+  switch (scope.kind) {
+    case 'organization':
+      return 'every environment';
+    case 'environment':
+      return scope.name;
+    case 'apiProxy':
+      return `API proxy ${scope.name}, in every environment`;
+  }
+}
 
 /** Returns the document of an entry. */
 export function entryUri(ref: EntryRef): vscode.Uri {
@@ -157,6 +175,7 @@ export function registerKvmFiles(
   host: KvmFilesHost,
 ): KvmFiles {
   const fileChanged = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
+  const decorationsChanged = new vscode.EventEmitter<vscode.Uri>();
   const entryChanged = new vscode.EventEmitter<EntryChange>();
   const known = new Map<string, Known>();
 
@@ -182,12 +201,17 @@ export function registerKvmFiles(
       );
       const before = known.get(uri.toString());
       // Apigee sends asterisks for the values of a masked map: the document
-      // opens empty, and saving replaces the value
+      // opens empty, and its update replaces the value
       const state: Known = /^\*+$/.test(value)
-        ? { mtime: before?.mtime ?? Date.now(), pending: 'replace' }
+        ? {
+            mtime: before?.mtime ?? Date.now(),
+            pending: 'replace',
+            draft: before?.draft,
+          }
         : {
             value,
             mtime: before && before.value === value ? before.mtime : Date.now(),
+            draft: before?.draft,
           };
       known.set(uri.toString(), state);
       return state;
@@ -216,72 +240,101 @@ export function registerKvmFiles(
     }
   }
 
-  const notSaved = () => new vscode.FileSystemError('Not saved.');
-
   /**
-   * Saves a document: compact, checked, and after asking when the value
-   * changed in Apigee meanwhile or the environment is protected.
+   * Saves a document as a draft: checked and compact, but not in Apigee
+   * until Update Value writes it. A value saved back as it is in Apigee
+   * leaves no draft.
    */
   async function write(uri: vscode.Uri, content: Uint8Array): Promise<void> {
     const ref = entryRef(uri);
     if (!ref) throw vscode.FileSystemError.NoPermissions(uri);
     trusted();
-    const state = known.get(uri.toString());
+    const state = known.get(uri.toString()) ?? (await read(uri, ref));
     const result = normalizeValue(
       Buffer.from(content).toString('utf8'),
-      state?.value,
+      state.value,
     );
     if ('error' in result) throw new vscode.FileSystemError(result.error);
-    const { value } = result;
+    const unchanged = !state.pending && result.value === state.value;
+    known.set(uri.toString(), {
+      ...state,
+      mtime: Date.now(),
+      draft: unchanged ? undefined : result.value,
+    });
+    draftsChanged(uri);
+  }
 
+  /** Tells the buttons, the tab badge, and the comparison about drafts. */
+  function draftsChanged(uri: vscode.Uri): void {
+    void vscode.commands.executeCommand(
+      'setContext',
+      'apigeeTools.kvmDrafts',
+      [...known]
+        .filter(([, state]) => state.draft !== undefined)
+        .map(([key]) => key),
+    );
+    decorationsChanged.fire(uri);
+    apigeeChanged.fire(apigeeUri(uri));
+  }
+
+  /**
+   * Writes the draft of a document to Apigee, once saved, after asking when
+   * the value changed in Apigee meanwhile or the environment is protected.
+   * Returns whether nothing is left to write.
+   */
+  async function update(uri: vscode.Uri): Promise<boolean> {
+    const ref = entryRef(uri);
+    if (!ref) return false;
+    const document = vscode.workspace.textDocuments.find(
+      item => item.uri.toString() === uri.toString(),
+    );
+    if (document?.isDirty && !(await document.save())) return false;
+    const state = known.get(uri.toString());
+    const value = state?.draft;
+    if (!state || value === undefined) return true;
     try {
+      trusted();
       const client = await host.client();
       const current =
-        state?.pending === 'create'
-          ? undefined
-          : await remoteValue(client, ref);
-
-      // Nothing to write; a masked value that comes back unchanged stays too
-      if (current === value) {
-        known.set(uri.toString(), { value, mtime: Date.now() });
-        return;
-      }
+        state.pending === 'create' ? undefined : await remoteValue(client, ref);
 
       // Ask before replacing someone else's change or a protected value
-      if (current === undefined && state?.pending !== 'create') {
+      if (current === undefined && state.pending !== 'create') {
         const again = await confirm(
           `${ref.key} was deleted in Apigee meanwhile.`,
-          'Saving creates it again.',
+          'Updating creates it again.',
           'Create',
         );
-        if (!again) throw notSaved();
+        if (!again) return false;
       }
       const changedMeanwhile =
         current !== undefined &&
-        state?.value !== undefined &&
+        state.value !== undefined &&
         current !== state.value;
       if (changedMeanwhile) {
         const overwrite = await confirm(
           `${ref.key} changed in Apigee since you opened it.`,
-          'Saving replaces that change.',
+          'Updating replaces that change.',
           'Overwrite',
         );
-        if (!overwrite) throw notSaved();
+        if (!overwrite) return false;
       }
       const note = protectedNote(ref.scope);
       if (
         note &&
         !(await confirm(
-          `Save ${ref.key} to ${scopeLabel(ref.scope)}?`,
+          `Update ${ref.key} in ${scopeLabel(ref.scope)}?`,
           note,
-          'Save',
+          'Update',
         ))
       ) {
-        throw notSaved();
+        return false;
       }
 
       const entry = { name: ref.key, value };
-      if (current === undefined) {
+      if (current === value) {
+        // Already so in Apigee
+      } else if (current === undefined) {
         await client.createKeyValueEntry(
           ref.organization,
           ref.scope,
@@ -297,15 +350,88 @@ export function registerKvmFiles(
         );
       }
     } catch (error) {
-      throw fileError(error, uri);
+      const failure = fileError(error, uri);
+      void vscode.window.showErrorMessage(
+        `Could not update ${ref.key}: ${failure.message}`,
+      );
+      return false;
     }
-    known.set(uri.toString(), { value, mtime: Date.now() });
+    // The modification time stays, or the next save would see a conflict
+    known.set(uri.toString(), { value, mtime: state.mtime });
+    draftsChanged(uri);
     entryChanged.fire({ ref, value });
     vscode.window.setStatusBarMessage(
-      `Saved ${ref.key} to ${scopeLabel(ref.scope)}`,
+      `Updated ${ref.key} in ${scopeLabel(ref.scope)}`,
       5000,
     );
+    return true;
   }
+
+  /** Drops the draft of a document; it shows the value in Apigee again. */
+  function discard(uri: vscode.Uri): void {
+    const state = known.get(uri.toString());
+    if (!state) return;
+    if (state.pending === 'create') known.delete(uri.toString());
+    // A new modification time makes open documents read the value again
+    else
+      known.set(uri.toString(), {
+        ...state,
+        mtime: Date.now(),
+        draft: undefined,
+      });
+    draftsChanged(uri);
+    fileChanged.fire([{ type: vscode.FileChangeType.Changed, uri }]);
+  }
+
+  /** The value in Apigee, formatted like the editor, for comparisons. */
+  const apigeeScheme = 'apigee-kvm-apigee';
+  const apigeeUri = (uri: vscode.Uri) => uri.with({ scheme: apigeeScheme });
+  const apigeeChanged = new vscode.EventEmitter<vscode.Uri>();
+
+  /** Compares the value in Apigee with the change in the editor. */
+  async function showChanges(uri: vscode.Uri): Promise<void> {
+    const ref = entryRef(uri);
+    if (!ref) return;
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      apigeeUri(uri),
+      uri,
+      `${ref.key}: Apigee ↔ Your Change`,
+    );
+  }
+
+  /**
+   * Asks what becomes of a change whose last editor closed: Update Value
+   * writes it, Discard drops it, and Cancel opens the editor again.
+   */
+  async function closed(uri: vscode.Uri): Promise<void> {
+    const ref = entryRef(uri);
+    if (!ref || known.get(uri.toString())?.draft === undefined) return;
+    const choice = await vscode.window.showInformationMessage(
+      `Update the value of ${ref.key}?`,
+      {
+        modal: true,
+        detail: `This changes the key value map ${ref.map} in ${placeOf(ref.scope)}.`,
+      },
+      'Update Value',
+      'Show Changes',
+      'Discard',
+    );
+    if (choice === 'Discard') {
+      discard(uri);
+    } else if (choice === 'Show Changes') {
+      await showChanges(uri);
+    } else if (choice !== 'Update Value' || !(await update(uri))) {
+      await show(uri, vscode.ViewColumn.Active, false);
+    }
+  }
+
+  /** Whether an editor of a tab, also one side of a diff, shows `uri`. */
+  const shows = (tab: vscode.Tab, uri: vscode.Uri) =>
+    (tab.input instanceof vscode.TabInputText &&
+      tab.input.uri.toString() === uri.toString()) ||
+    (tab.input instanceof vscode.TabInputTextDiff &&
+      tab.input.modified.toString() === uri.toString());
 
   const provider: vscode.FileSystemProvider = {
     onDidChangeFile: fileChanged.event,
@@ -332,16 +458,9 @@ export function registerKvmFiles(
       const ref = entryRef(uri);
       if (!ref) throw vscode.FileSystemError.FileNotFound(uri);
       const state = known.get(uri.toString());
+      if (state?.draft !== undefined) return pretty(state.draft);
       if (state?.pending) return new Uint8Array();
-      const value = (await read(uri, ref)).value ?? '';
-      // JSON and XML open formatted, unless the setting says otherwise;
-      // saving makes them compact again
-      const formatted = vscode.workspace
-        .getConfiguration('apigeeTools')
-        .get<boolean>('formatKVMValues', true)
-        ? formatValue(value)
-        : undefined;
-      return Buffer.from(formatted ?? value, 'utf8');
+      return pretty((await read(uri, ref)).value ?? '');
     },
     writeFile: write,
     delete: uri => {
@@ -351,6 +470,19 @@ export function registerKvmFiles(
       throw vscode.FileSystemError.NoPermissions(uri);
     },
   };
+
+  /**
+   * JSON and XML open formatted, unless the setting says otherwise; saving
+   * makes them compact again.
+   */
+  function pretty(value: string): Uint8Array {
+    const formatted = vscode.workspace
+      .getConfiguration('apigeeTools')
+      .get<boolean>('formatKVMValues', true)
+      ? formatValue(value)
+      : undefined;
+    return Buffer.from(formatted ?? value, 'utf8');
+  }
 
   /** Gives a document the language of its value, as it opens. */
   async function withLanguage(
@@ -433,6 +565,7 @@ export function registerKvmFiles(
       return false;
     }
     known.delete(uri.toString());
+    draftsChanged(uri);
     fileChanged.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
     entryChanged.fire({ ref });
 
@@ -460,12 +593,65 @@ export function registerKvmFiles(
     vscode.workspace.onDidOpenTextDocument(document => {
       if (document.uri.scheme === kvmScheme) void withLanguage(document);
     }),
-    // A pending document closed without saving leaves nothing behind
+    // A pending document closed without a change leaves nothing behind
     vscode.workspace.onDidCloseTextDocument(document => {
-      if (known.get(document.uri.toString())?.pending) {
+      const state = known.get(document.uri.toString());
+      if (state?.pending && state.draft === undefined) {
         known.delete(document.uri.toString());
       }
     }),
+    // A change whose last editor closes asks what becomes of it
+    vscode.window.tabGroups.onDidChangeTabs(async event => {
+      const uris = new Map<string, vscode.Uri>();
+      for (const tab of event.closed) {
+        const uri =
+          tab.input instanceof vscode.TabInputText
+            ? tab.input.uri
+            : tab.input instanceof vscode.TabInputTextDiff
+              ? tab.input.modified
+              : undefined;
+        if (uri?.scheme === kvmScheme) uris.set(uri.toString(), uri);
+      }
+      const open = vscode.window.tabGroups.all.flatMap(group => group.tabs);
+      for (const uri of uris.values()) {
+        if (!open.some(tab => shows(tab, uri))) await closed(uri);
+      }
+    }),
+    decorationsChanged,
+    apigeeChanged,
+    vscode.window.registerFileDecorationProvider({
+      onDidChangeFileDecorations: decorationsChanged.event,
+      provideFileDecoration: uri =>
+        uri.scheme === kvmScheme &&
+        known.get(uri.toString())?.draft !== undefined
+          ? new vscode.FileDecoration(
+              'M',
+              'Not updated in Apigee',
+              new vscode.ThemeColor('gitDecoration.modifiedResourceForeground'),
+            )
+          : undefined,
+    }),
+    vscode.workspace.registerTextDocumentContentProvider(apigeeScheme, {
+      onDidChange: apigeeChanged.event,
+      provideTextDocumentContent: uri => {
+        const state = known.get(uri.with({ scheme: kvmScheme }).toString());
+        return Buffer.from(pretty(state?.value ?? '')).toString('utf8');
+      },
+    }),
+    vscode.commands.registerCommand(
+      'apigeeTools.updateValue',
+      async (uri?: vscode.Uri) => {
+        const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+        if (target?.scheme === kvmScheme) await update(target);
+      },
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.showValueChanges',
+      async (uri?: vscode.Uri) => {
+        const target = uri ?? vscode.window.activeTextEditor?.document.uri;
+        if (target?.scheme === kvmScheme) await showChanges(target);
+      },
+    ),
     vscode.commands.registerCommand('apigeeTools.formatValue', format),
     vscode.commands.registerCommand(
       'apigeeTools.deleteEntry',

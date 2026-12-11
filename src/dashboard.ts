@@ -166,7 +166,7 @@ export function registerDashboard(
     signIn,
   });
 
-  // Entries of key value maps open as documents that save to Apigee, beside
+  // Entries of key value maps open as documents that update Apigee, beside
   // the dashboard
   const kvmFiles = registerKvmFiles(context, {
     client: async () => {

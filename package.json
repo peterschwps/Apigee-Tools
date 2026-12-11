@@ -100,7 +100,8 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "Environments, such as `prod`, in which saving a key value map entry asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment."
+          "markdownDescription": "Environments, such as `prod`, in which saving a key value map entry asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.",
+          "description": "Environments, such as `prod`, in which updating or importing key value map entries asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment."
         },
         "apigeeTools.formatKVMValues": {
           "type": "boolean",
@@ -141,6 +142,18 @@
         "title": "Show Flow",
         "category": "Apigee Tools",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "apigeeTools.updateValue",
+        "title": "Update Value",
+        "category": "Apigee Tools",
+        "icon": "$(check)"
+      },
+      {
+        "command": "apigeeTools.showValueChanges",
+        "title": "Show Changes",
+        "category": "Apigee Tools",
+        "icon": "$(compare-changes)"
       },
       {
         "command": "apigeeTools.formatValue",
@@ -203,6 +216,14 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "apigeeTools.updateValue",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.showValueChanges",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
           "command": "apigeeTools.pin",
           "when": "false"
         },
@@ -260,6 +281,16 @@
           "command": "apigeeTools.showFlow",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.xml$/i && resourcePath =~ /[\\\\\\/](apiproxy|sharedflowbundle)[\\\\\\/]/i",
           "group": "navigation"
+        },
+        {
+          "command": "apigeeTools.showValueChanges",
+          "when": "resourceScheme == apigee-kvm && (resource in apigeeTools.kvmDrafts || activeEditorIsDirty)",
+          "group": "navigation@0"
+        },
+        {
+          "command": "apigeeTools.updateValue",
+          "when": "resourceScheme == apigee-kvm && (resource in apigeeTools.kvmDrafts || activeEditorIsDirty)",
+          "group": "navigation@0"
         },
         {
           "command": "apigeeTools.formatValue",

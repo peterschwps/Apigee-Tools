@@ -259,17 +259,19 @@ A dashed line in the warning color leads from an app to an API product that its 
 
 The format is recognized from the value: JSON, a key set (JWKS), XML, a certificate, a public or private key, other PEM blocks, a JWT, a URL, a comma-separated list, a number, a boolean, or text. A warning marks invalid JSON, a PEM block with broken line breaks, and a certificate that expires within 30 days; an error marks an expired certificate. Hovering over the format icon names it and adds details, such as the number of list items or a certificate's subject and end date.
 
-A map created with masked values never returns them: its entries show dots and cannot be opened. **Replace Value** in the context menu of an entry opens an empty editor, and saving replaces the value.
+A map created with masked values never returns them: its entries show dots and cannot be opened. **Replace Value** in the context menu of an entry opens an empty editor, and **Update Value** replaces the value.
 
-**Editing:** a name opens the value in an editor beside the dashboard; JSON and XML open formatted, unless `apigeeTools.formatKVMValues` is off. **Format Value** in the editor's title bar formats them again after a paste; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written. Saving writes the value to Apigee, also when VS Code saves automatically:
+**Editing:** a name opens the value in an editor beside the dashboard; JSON and XML open formatted, unless `apigeeTools.formatKVMValues` is off. **Format Value** in the editor's title bar formats them again after a paste; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written.
 
-- JSON and XML are saved without the whitespace between tokens and tags; XML that declares `xml:space="preserve"` stays as it is.
-- PEM blocks are saved without indentation, and line breaks at the end of any value are removed.
-- Invalid JSON is not saved, and neither is invalid XML that declares itself as XML or was XML before. Other markup, such as HTML, is saved as text.
-- A value above 10 KB is not saved.
+**Updating:** saving, also when VS Code saves automatically, only keeps the change: the tab marks it with **M**, and nothing reaches Apigee yet. **Update Value** in the editor's title bar writes it to Apigee, and **Show Changes** beside it compares it with the value in Apigee. Closing the editor of a change asks whether to update the value, show the changes, or discard it; **Cancel** opens the editor again. A change that is not updated when VS Code quits is discarded. Before a value is written:
+
+- JSON and XML are written without the whitespace between tokens and tags; XML that declares `xml:space="preserve"` stays as it is.
+- PEM blocks are written without indentation, and line breaks at the end of any value are removed.
+- Invalid JSON cannot be saved, and neither can invalid XML that declares itself as XML or was XML before. Other markup, such as HTML, counts as text.
+- A value above 10 KB cannot be saved.
 - If the value changed in Apigee since you opened it, VS Code asks before replacing it.
 
-**New Entry** asks for a key and opens an empty editor; the first save creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map** creates a map in the environment, in the organization, or for an API proxy, with values shown or masked. Right-click an entry for **Open** and **Delete**, or a map in the tree for **Compare**, **Export**, **Import**, and **Delete**; deleting always asks first. Saving to an environment listed in `apigeeTools.protectedEnvironments` asks as well; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
+**New Entry** asks for a key and opens an empty editor; **Update Value** creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map** creates a map in the environment, in the organization, or for an API proxy, with values shown or masked. Right-click an entry for **Open** and **Delete**, or a map in the tree for **Compare**, **Export**, **Import**, and **Delete**; deleting always asks first. Updating a value in an environment listed in `apigeeTools.protectedEnvironments` asks as well, and so does importing; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
 
 **Compare** shows a map of an environment beside the map of the same name in another environment: whether each entry is the same there, differs, is missing, or exists only there. The icon of a difference opens both values side by side, formatted. Right-click an entry to copy it to the other environment or from it; copying asks first.
 
@@ -286,7 +288,7 @@ A map created with masked values never returns them: its entries show dots and c
 | `apigeeTools.gcloudPath` | Optional path to the CLI executable: `gcloud.cmd` on Windows, `gcloud` on macOS/Linux. Leave empty to detect it on the extension host's `PATH`.  |
 | `apigeeTools.gcloudConfiguration` | A named GCloud configuration, such as one per customer, instead of the active one. |
 | `apigeeTools.formatKVMValues` | Whether key value map entries with JSON or XML open formatted. |
-| `apigeeTools.protectedEnvironments` | Environments, such as `prod`, in which saving a key value map entry asks first. |
+| `apigeeTools.protectedEnvironments` | Environments, such as `prod`, in which updating or importing key value map entries asks first. |
 
 The dashboard and sign-in action resolve the CLI from `PATH` unless an explicit path is set. Restart VS Code after changing `PATH`. In WSL, SSH, or Dev Containers, the CLI must be available where the extension runs.
 
@@ -294,7 +296,7 @@ Organizations with data residency work when GCloud uses their regional endpoint 
 
 ### Data and access
 
-The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard never deploys or undeploys. It changes only key value maps, and only when you save, delete, copy, or import an entry, or create or delete a map.
+The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard never deploys or undeploys. It changes only key value maps, and only when you update, delete, copy, or import an entry, or create or delete a map.
 
 Data loads when you open the dashboard, also when VS Code restores it after a restart, when you refresh it, or when you switch the organization. The status of the deployments and their comparison with the workspace load for the environment chosen at the top; another environment loads its own when you choose it, and what has loaded stays until you refresh. The details of a proxy or shared flow check its status in the other environments. A network failure or an exhausted quota stops the remaining checks, and a notice says so. Notes above the tabs close with their × button and stay hidden until you close the dashboard; a note whose text changes shows again.
 

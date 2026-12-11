@@ -422,7 +422,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     }
   }
 
-  /** Asks for a name, then opens an empty editor whose save creates it. */
+  /** Asks for a name, then opens an empty editor whose update creates it. */
   async function newEntry(map: KvmMap, given?: string): Promise<void> {
     const existing = (map.entries ?? []).map(entry => entry.name);
     const name =
@@ -587,7 +587,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     await vscode.window.tabGroups.close(tabs);
   }
 
-  /** Shows a saved, copied, or deleted value in the list of its map. */
+  /** Shows an updated, copied, or deleted value in the list of its map. */
   function changed(id: string, key: string, value: string | undefined): void {
     const map = mapOf(id);
     if (!map?.entries) return;
@@ -1005,7 +1005,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     }
   }
 
-  // Saved and deleted entries show at once, also in a comparison
+  // Updated and deleted entries show at once, also in a comparison
   host.files.onDidChange(({ ref, value }) => {
     if (!state || state.organization !== ref.organization) return;
     const id = kvmMapId(ref.scope, ref.map);
@@ -1111,7 +1111,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
             // A masked value cannot be read, only replaced
             await host.files.replace(ref, host.column());
             void vscode.window.showInformationMessage(
-              `Enter the new value of ${message.entry} and save it. Its current value is masked.`,
+              `Enter the new value of ${message.entry} and choose Update Value. Its current value is masked.`,
             );
           } else {
             await host.files.open(ref, host.column());

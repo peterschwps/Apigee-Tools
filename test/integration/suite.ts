@@ -535,21 +535,108 @@ const tests: [string, () => Promise<void>][] = [
             '60',
           ),
         );
+        // Saving keeps the change; only Update Value writes it to Apigee
         assert.ok(await editor.document.save());
+        assert.deepEqual(writes, []);
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
         assert.deepEqual(writes, [
           { name: 'checkout.config', value: '{"limits":{"maxItems":60}}' },
         ]);
 
-        // Broken JSON is not saved
+        // Unsaved text is saved first, and broken JSON is neither saved
+        // nor written
         const text = editor.document.getText();
         await editor.edit(edit =>
           edit.insert(editor.document.positionAt(text.lastIndexOf('}')), ','),
         );
-        assert.equal(await editor.document.save(), false);
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
         assert.equal(writes.length, 1);
-        await vscode.commands.executeCommand(
-          'workbench.action.revertAndCloseActiveEditor',
+        assert.ok(editor.document.isDirty);
+
+        // A change saved and then discarded shows the value in Apigee again
+        await editor.edit(edit =>
+          edit.replace(
+            new vscode.Range(
+              editor.document.positionAt(0),
+              editor.document.positionAt(editor.document.getText().length),
+            ),
+            '{"limits":{"maxItems":70}}',
+          ),
         );
+        assert.ok(await editor.document.save());
+        await vscode.commands.executeCommand(
+          'apigeeTools.showValueChanges',
+          uri,
+        );
+        const diff = await waitFor('the comparison', () =>
+          vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof
+          vscode.TabInputTextDiff
+            ? vscode.window.tabGroups.activeTabGroup.activeTab.input
+            : undefined,
+        );
+        const apigee = await vscode.workspace.openTextDocument(diff.original);
+        assert.match(apigee.getText(), /"maxItems": 60/);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeActiveEditor',
+        );
+        assert.equal(writes.length, 1);
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
+        assert.deepEqual(writes.at(-1), {
+          name: 'checkout.config',
+          value: '{"limits":{"maxItems":70}}',
+        });
+
+        // Closing with a change asks; Discard drops it, Update Value writes
+        const asked: string[] = [];
+        const ask = vscode.window.showInformationMessage;
+        const answer = (choice: string) => {
+          vscode.window.showInformationMessage = (async (
+            message: string,
+            options: vscode.MessageOptions,
+          ) => {
+            asked.push(`${message} ${options.detail}`);
+            return choice;
+          }) as typeof ask;
+        };
+        const closeWith = async (value: string, choice: string) => {
+          answer(choice);
+          const shown = await vscode.window.showTextDocument(
+            await vscode.workspace.openTextDocument(uri),
+          );
+          await shown.edit(edit =>
+            edit.replace(
+              new vscode.Range(
+                shown.document.positionAt(0),
+                shown.document.positionAt(shown.document.getText().length),
+              ),
+              value,
+            ),
+          );
+          assert.ok(await shown.document.save());
+          await vscode.commands.executeCommand(
+            'workbench.action.closeActiveEditor',
+          );
+          await waitFor('the question', () => asked.length);
+        };
+        try {
+          await closeWith('{"limits":{"maxItems":80}}', 'Discard');
+          assert.deepEqual(asked.splice(0), [
+            'Update the value of checkout.config? This changes the key value map settings in dev.',
+          ]);
+          const reopened = await vscode.workspace.openTextDocument(uri);
+          await waitFor('the value in Apigee', () =>
+            reopened.getText().includes('70'),
+          );
+          assert.equal(writes.length, 2);
+          await closeWith('{"limits":{"maxItems":90}}', 'Update Value');
+          await waitFor('the update', () => writes.length === 3);
+          assert.deepEqual(writes.at(-1), {
+            name: 'checkout.config',
+            value: '{"limits":{"maxItems":90}}',
+          });
+        } finally {
+          vscode.window.showInformationMessage = ask;
+        }
       } finally {
         globalThis.fetch = original;
       }
