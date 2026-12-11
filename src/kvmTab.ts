@@ -446,7 +446,7 @@ export function kvmTab(host: KvmTabHost): KvmTab {
     const where = await vscode.window.showQuickPick(
       [
         {
-          label: `Environment ${environment}`,
+          label: 'Environment',
           description: `Only in ${environment}`,
           scope: { kind: 'environment', name: environment } as KvmScope,
         },
