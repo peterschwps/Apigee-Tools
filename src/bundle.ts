@@ -188,6 +188,12 @@ export async function manifestPolicyFixes(
       edits: sortedPolicyEdits(xml, root, block, missing, comments),
     });
   }
+
+  // Sorting alone is offered whenever the listed entries are out of order
+  const sortEdits = sortedPolicyEdits(xml, root, block, [], comments);
+  if (sortEdits.length) {
+    fixes.push({ title: 'Sort policies alphabetically', edits: sortEdits });
+  }
   return fixes;
 }
 
@@ -212,7 +218,10 @@ async function policyFileNames(
   return entries && new Set(entries.filter(isXmlFile).map(stem));
 }
 
-/** Inserts missing policies in name order and keeps leading comments with their entries. */
+/**
+ * Sorts the listed policies by name, inserts missing ones in order, and keeps
+ * leading comments with their entries. Returns no edits for a sorted list.
+ */
 function sortedPolicyEdits(
   xml: string,
   root: XmlNode,
@@ -242,12 +251,14 @@ function sortedPolicyEdits(
         break;
       start = comment.start;
     }
-    return {
-      name: text.value,
-      start,
-      end: node.end,
-      text: xml.slice(start, node.end),
-    };
+
+    // Keep a comment that follows the policy on the same line with it
+    const trailing = blockComments[commentIndex];
+    const end =
+      trailing && /^[ \t]*$/.test(xml.slice(node.end, trailing.start))
+        ? trailing.end
+        : node.end;
+    return { name: text.value, start, end, text: xml.slice(start, end) };
   });
   const sorted = [...entries].sort((a, b) => compare(a.name, b.name));
   const newline = xml.includes('\r\n') ? '\r\n' : '\n';
