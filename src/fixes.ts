@@ -1,8 +1,18 @@
 import { directiveComment, directiveRules } from './directives';
-import { parseXml, type XmlNode } from './xml';
+import { parseXml, type XmlAttribute, type XmlNode } from './xml';
 
 /** Describes the replacement of the text between two offsets. */
 export type TextEdit = { start: number; end: number; text: string };
+
+/** Removes a complete attribute and the whitespace that introduces it. */
+export function removeAttributeEdit(
+  xml: string,
+  attribute: XmlAttribute,
+): TextEdit | undefined {
+  if (attribute.valueEnd === undefined) return undefined;
+  const start = xml.slice(0, attribute.start).trimEnd().length;
+  return { start, end: attribute.valueEnd + 1, text: '' };
+}
 
 /**
  * Removes an element, including its lines when they contain only that element

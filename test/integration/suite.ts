@@ -169,6 +169,55 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'a file with merge conflict markers gets diagnostics only once resolved',
+    async () => {
+      const uri = workspaceFile('apiproxy', 'policies', 'AM-Conflict.xml');
+      const ours = '  <Bogus/>';
+      const conflict = [
+        '<AssignMessage name="AM-Conflict">',
+        '<<<<<<< HEAD',
+        ours,
+        '=======',
+        '  <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>',
+        '>>>>>>> feature',
+        '</AssignMessage>',
+        '',
+      ].join('\n');
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(conflict));
+      try {
+        const document = await vscode.workspace.openTextDocument(uri);
+        await vscode.window.showTextDocument(document);
+        // Well past the delay after which a document is linted
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        assert.deepEqual(
+          vscode.languages
+            .getDiagnostics(uri)
+            .filter(diagnostic => diagnostic.source === source),
+          [],
+        );
+
+        // Keeping one side resolves the conflict, and linting resumes
+        const resolved = `<AssignMessage name="AM-Conflict">\n${ours}\n</AssignMessage>\n`;
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(
+          uri,
+          new vscode.Range(
+            document.positionAt(0),
+            document.positionAt(document.getText().length),
+          ),
+          resolved,
+        );
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        await waitFor('AX101', () => linterDiagnostic(uri, 'AX101'));
+      } finally {
+        await vscode.commands.executeCommand(
+          'workbench.action.revertAndCloseActiveEditor',
+        );
+        await vscode.workspace.fs.delete(uri);
+      }
+    },
+  ],
+  [
     'quick fix inserts a disable comment that suppresses the diagnostic',
     async () => {
       const document = await open('apiproxy', 'policies', 'FC-Disable.xml');

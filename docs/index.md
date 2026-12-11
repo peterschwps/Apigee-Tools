@@ -8,6 +8,8 @@ Install **Apigee Tools** from the [Visual Studio Marketplace](https://marketplac
 
 ## Diagnostics
 
+VS Code pauses Apigee Tools diagnostics in files with Git merge conflict markers and resumes them as soon as the markers are gone. The CLI continues to validate the XML on disk.
+
 | ID | Meaning |
 | --- | --- |
 | AX001 | XML syntax error |
@@ -25,6 +27,7 @@ Install **Apigee Tools** from the [Visual Studio Marketplace](https://marketplac
 | AX112 | Policy file listed in a proxy or shared flow manifest is missing (warning) |
 | AX113 | Policy name does not use the selected prefix for its type (warning) |
 | AX114 | Policy file name does not match its root name attribute (error) |
+| AX115 | Bundle resource has no static reference (warning) |
 
 Checks for unknown elements and attributes apply only to complete reviewed contexts. Some references are incomplete or contradictory. A clean result therefore does not prove that Apigee will accept or correctly execute the proxy.
 
@@ -114,6 +117,12 @@ The rule applies only to recognized policies directly under `apiproxy/policies/`
 
 Use `--only AX114` to find mismatches. These are errors and cause CLI exit code 1 unless suppressed through `--ignore AX114`, the extension's `ignore` setting, or an inline directive. The quick fix offers suppression; files, attributes, and references are not renamed automatically.
 
+### Unused bundle resources
+
+AX115 reports files in `resources/graphql/`, `resources/js/`, `resources/jsc/`, `resources/oas/`, `resources/wsdl/`, `resources/xsd/`, and `resources/xsl/` on the proxy or shared flow manifest. It checks resource URLs in saved bundle configuration, including JavaScript `ResourceURL` and `IncludeURL` elements and schema imports in XSD and WSDL resources. The manifest's `Resources` list is treated as inventory.
+
+The check uses static resource URLs. Java, Python, property sets, and security policies are outside its scope. Use `--only AX115` to list the warnings in the CLI.
+
 ## Settings
 
 Use VS Code settings or a workspace settings file:
@@ -146,9 +155,16 @@ The comment lists one or more IDs separated by commas, such as `disable=AX101,AX
 Use the light bulb or **Ctrl+.** on a diagnostic:
 
 - **Change to "…"** replaces an AX105 value with the single documented value closest to it, such as `flase` with `false`. No fix is offered when no value is close enough or several are equally close; the diagnostic message names the suggestion.
+- **Remove attribute "…"** removes an unknown or excess attribute or an optional attribute with an invalid value.
+- **Remove <…>** removes an unknown, misplaced, duplicate, or conflicting child element and its contents.
 - **Disable … for this line** inserts the inline suppression comment above the reported line, or extends an existing directive there. It is not offered where a comment cannot be placed, such as inside a multi-line start tag or on the XML declaration line.
 - **Remove policy reference** removes an AX112 manifest entry, including its line when it contains only that entry.
 - **Create policies/….xml** creates and opens an empty file for an AX112 manifest entry. Existing files are preserved. Configure the policy in the new file; this fix checks file existence only.
+
+Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifest to update the list in one edit:
+
+- **Remove all stale policy references** removes entries whose XML file is missing from `policies/`.
+- **Add all missing policy references** adds the file names of policies that are absent from the list and sorts the full list by name. Comments directly above an entry move with that entry.
 
 ## Navigation
 

@@ -2,10 +2,10 @@ import type { Dirent } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { applyDirectives } from './directives';
-import { removeElementEdit } from './fixes';
-import { lint, type LintIssue } from './linter';
+import { removeElementEdit, type TextEdit } from './fixes';
+import { classifyDocument, lint, type LintIssue } from './linter';
 import type { DocumentSpec } from './spec';
-import { parseXml, type XmlNode, type XmlText } from './xml';
+import { parseXml, type XmlComment, type XmlNode, type XmlText } from './xml';
 
 /** Describes how a policy references a resource: element and URL schemes. */
 type ResourcePolicy = { element: string; schemes: readonly string[] };
@@ -25,6 +25,17 @@ const resourcePolicies = new Map<string, ResourcePolicy>([
   ['OASValidation', { element: 'OASResource', schemes: ['oas'] }],
   ['MessageValidation', { element: 'ResourceURL', schemes: ['xsd', 'wsdl'] }],
 ]);
+
+// Resource types that can be tracked through static URLs in bundle XML
+const checkedResourceTypes = [
+  'graphql',
+  'js',
+  'jsc',
+  'oas',
+  'wsdl',
+  'xsd',
+  'xsl',
+];
 
 /**
  * Returns the sorted policy names of the bundle containing the file, or none
@@ -87,7 +98,11 @@ async function referenceIssues(
   bundleRoot: string,
 ): Promise<LintIssue[]> {
   if (root.name === 'APIProxy' || root.name === 'SharedFlowBundle') {
-    return manifestPolicyIssues(xml, root, bundleRoot);
+    const [policies, resources] = await Promise.all([
+      manifestPolicyIssues(xml, root, bundleRoot),
+      unusedResourceIssues(root, bundleRoot),
+    ]);
+    return [...policies, ...resources];
   }
   const resourcePolicy = resourcePolicies.get(root.name);
   if (resourcePolicy) return resourceIssues(root, resourcePolicy, bundleRoot);
@@ -106,22 +121,10 @@ async function manifestPolicyIssues(
   root: XmlNode,
   bundleRoot: string,
 ): Promise<LintIssue[]> {
-  const policies = root.children
-    .filter(child => child.name === 'Policies')
-    .flatMap(node => node.children)
-    .flatMap(node =>
-      node.name === 'Policy' &&
-      node.text &&
-      referencePattern.test(node.text.value)
-        ? [{ node, text: node.text }]
-        : [],
-    );
+  const policies = root.children.flatMap(manifestPolicyReferences);
   if (!policies.length) return [];
-  const entries = await readEntries(path.join(bundleRoot, 'policies'));
-  if (!entries) return [];
-
-  // Compare with the policy files, since the manifest lists file names
-  const files = new Set(entries.filter(isXmlFile).map(entry => stem(entry)));
+  const files = await policyFileNames(bundleRoot);
+  if (!files) return [];
   const reference =
     root.name === 'APIProxy' ? 'api-proxy' : 'shared-flow-bundle';
   const source = `https://docs.cloud.google.com/apigee/docs/api-platform/reference/${reference}-configuration-reference#baseconfiguration-baseconfigurationelements`;
@@ -134,9 +137,270 @@ async function manifestPolicyIssues(
       end: text.end,
       source,
       severity: 'warning',
-      remove: removeElementEdit(xml, node),
+      remove: {
+        ...removeElementEdit(xml, node),
+        title: 'Remove policy reference',
+      },
       createFile: path.join(bundleRoot, 'policies', `${text.value}.xml`),
     }));
+}
+
+/** Returns the bulk edits offered on a manifest's Policies opening tag. */
+export async function manifestPolicyFixes(
+  xml: string,
+  filePath: string,
+  selectionStart: number,
+  selectionEnd: number,
+): Promise<{ title: string; edits: TextEdit[] }[]> {
+  const kind = classifyDocument(filePath);
+  if (kind !== 'apiProxy' && kind !== 'sharedFlowBundle') return [];
+  const { root, comments, syntaxIssues } = parseXml(xml);
+  const expectedRoot = kind === 'apiProxy' ? 'APIProxy' : 'SharedFlowBundle';
+  if (syntaxIssues.length || root?.name !== expectedRoot) return [];
+  const block = root.children.find(
+    node =>
+      node.name === 'Policies' &&
+      selectionStart <=
+        xml.indexOf('>', node.attributes.at(-1)?.valueEnd ?? node.nameEnd) &&
+      selectionEnd >= node.start,
+  );
+  if (!block) return [];
+
+  const files = await policyFileNames(path.dirname(filePath));
+  if (!files) return [];
+  const references = root.children.flatMap(manifestPolicyReferences);
+  const stale = references.filter(({ text }) => !files.has(text.value));
+  const listed = new Set(references.map(({ text }) => text.value));
+  const missing = [...files].filter(
+    name =>
+      referencePattern.test(name) && name === name.trim() && !listed.has(name),
+  );
+  const fixes: { title: string; edits: TextEdit[] }[] = [];
+  if (stale.length) {
+    fixes.push({
+      title: 'Remove all stale policy references',
+      edits: stale.map(({ node }) => removeElementEdit(xml, node)),
+    });
+  }
+  if (missing.length) {
+    fixes.push({
+      title: 'Add all missing policy references',
+      edits: sortedPolicyEdits(xml, root, block, missing, comments),
+    });
+  }
+  return fixes;
+}
+
+function manifestPolicyReferences(
+  block: XmlNode,
+): { node: XmlNode; text: XmlText }[] {
+  if (block.name !== 'Policies') return [];
+  return block.children.flatMap(node =>
+    node.name === 'Policy' &&
+    node.text &&
+    referencePattern.test(node.text.value)
+      ? [{ node, text: node.text }]
+      : [],
+  );
+}
+
+/** Manifest entries use file stems, independently of policy name attributes. */
+async function policyFileNames(
+  bundleRoot: string,
+): Promise<Set<string> | undefined> {
+  const entries = await readEntries(path.join(bundleRoot, 'policies'));
+  return entries && new Set(entries.filter(isXmlFile).map(stem));
+}
+
+/** Inserts missing policies in name order and keeps leading comments with their entries. */
+function sortedPolicyEdits(
+  xml: string,
+  root: XmlNode,
+  block: XmlNode,
+  missing: string[],
+  comments: readonly XmlComment[],
+): TextEdit[] {
+  const compare = new Intl.Collator(undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  }).compare;
+  const names = missing.sort(compare);
+  const blockComments = comments.filter(
+    comment => comment.start > block.nameEnd && comment.end < block.end,
+  );
+  let commentIndex = 0;
+  const entries = manifestPolicyReferences(block).map(({ node, text }) => {
+    let start = node.start;
+    while (blockComments[commentIndex]?.end <= node.start) commentIndex++;
+    // Keep an immediately preceding comment or suppression with its policy.
+    for (let index = commentIndex - 1; index >= 0; index--) {
+      const comment = blockComments[index];
+      if (
+        indentationAt(xml, comment.start) === undefined ||
+        !/^[ \t]*\r?\n[ \t]*$/.test(xml.slice(comment.end, start))
+      )
+        break;
+      start = comment.start;
+    }
+    return {
+      name: text.value,
+      start,
+      end: node.end,
+      text: xml.slice(start, node.end),
+    };
+  });
+  const sorted = [...entries].sort((a, b) => compare(a.name, b.name));
+  const newline = xml.includes('\r\n') ? '\r\n' : '\n';
+  const edits: TextEdit[] = [];
+  let next = 0;
+  for (const [index, slot] of entries.entries()) {
+    const entry = sorted[index];
+    const indent = indentationAt(xml, slot.start);
+    const separator = indent === undefined ? '' : newline + indent;
+    const contents: string[] = [];
+    while (next < names.length && compare(names[next], entry.name) < 0) {
+      contents.push(`<Policy>${names[next++]}</Policy>`);
+    }
+    contents.push(entry.text);
+    const text = contents.join(separator);
+    if (text !== slot.text)
+      edits.push({ start: slot.start, end: slot.end, text });
+  }
+  if (next < names.length) {
+    edits.push(insertPolicyReferences(xml, root, block, names.slice(next)));
+  }
+  return edits;
+}
+
+/** Appends entries after the last policy reference. */
+function insertPolicyReferences(
+  xml: string,
+  root: XmlNode,
+  block: XmlNode,
+  names: readonly string[],
+): TextEdit {
+  const children = names.map(name => `<Policy>${name}</Policy>`);
+  const selfClosing = xml.slice(block.end - 2, block.end) === '/>';
+  const closeStart = selfClosing
+    ? block.start + xml.slice(block.start, block.end - 2).trimEnd().length
+    : xml.lastIndexOf('</', block.end - 1);
+  const openingIndent = indentationAt(xml, block.start);
+  const closingIndent = selfClosing
+    ? openingIndent
+    : indentationAt(xml, closeStart);
+  const newline = xml.includes('\r\n') ? '\r\n' : '\n';
+  const step =
+    openingIndent?.slice(indentationAt(xml, root.start)?.length ?? 0) || '  ';
+  const childIndent =
+    block.children
+      .map(child => indentationAt(xml, child.start))
+      .find(indent => indent !== undefined) ?? (closingIndent ?? '') + step;
+  const lines = children.map(child => childIndent + child + newline).join('');
+  if (selfClosing) {
+    return {
+      start: closeStart,
+      end: block.end,
+      text:
+        closingIndent === undefined
+          ? `>${children.join('')}</Policies>`
+          : `>${newline}${lines}${closingIndent}</Policies>`,
+    };
+  }
+  const start = closeStart - (closingIndent?.length ?? 0);
+  return {
+    start,
+    end: start,
+    text: closingIndent === undefined ? children.join('') : lines,
+  };
+}
+
+/** Gets the indentation of an offset when it begins an otherwise empty line. */
+function indentationAt(xml: string, offset: number): string | undefined {
+  const preceding = xml.slice(xml.lastIndexOf('\n', offset - 1) + 1, offset);
+  return /^[ \t]*$/.test(preceding) ? preceding : undefined;
+}
+
+/** Warns about resource files with no static reference in the bundle (AX115). */
+async function unusedResourceIssues(
+  root: XmlNode,
+  bundleRoot: string,
+): Promise<LintIssue[]> {
+  const resources = await Promise.all(
+    checkedResourceTypes.map(async type => {
+      const directory = path.join(bundleRoot, 'resources', type);
+      const entries = await readEntries(directory);
+      const files = (entries ?? [])
+        .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
+        .map(entry => entry.name)
+        .sort();
+      return { type, directory, files, readable: entries !== undefined };
+    }),
+  );
+  if (resources.some(resource => !resource.readable)) return [];
+  const unused = new Map(
+    resources
+      .filter(({ files }) => files.length)
+      .map(({ type, files }) => [type, new Set(files)]),
+  );
+  if (!unused.size) return [];
+
+  const visit = (node: XmlNode): void => {
+    const values = [node.text?.value, ...node.attributes.map(a => a.value)];
+    for (const value of values) {
+      const match = value && /^([a-z]+):\/\/(.+)$/.exec(value);
+      if (!match) continue;
+      const [, type, name] = match;
+      for (const scheme of type === 'js' || type === 'jsc'
+        ? ['js', 'jsc']
+        : [type]) {
+        // A templated URL can refer to any file of this type at runtime
+        if (/\{[^{}]+\}/.test(name)) unused.delete(scheme);
+        else unused.get(scheme)?.delete(name);
+      }
+    }
+    for (const child of node.children) visit(child);
+  };
+
+  // The manifest's Resources list is an inventory, not a usage reference
+  for (const child of root.children) {
+    if (child.name !== 'Resources') visit(child);
+  }
+  const files: string[] = [];
+  for (const directory of ['policies', 'proxies', 'targets', 'sharedflows']) {
+    const fullPath = path.join(bundleRoot, directory);
+    const entries = await readEntries(fullPath);
+    if (!entries) return [];
+    files.push(
+      ...entries
+        .filter(isXmlFile)
+        .map(entry => path.join(fullPath, entry.name)),
+    );
+  }
+  // WSDLs and schemas can themselves reference other bundle resources
+  for (const { type, directory, files: names } of resources) {
+    if (type !== 'wsdl' && type !== 'xsd') continue;
+    files.push(...names.map(name => path.join(directory, name)));
+  }
+  try {
+    for (const file of files) {
+      const document = parseXml(await readXml(file));
+      if (!document.root || document.syntaxIssues.length) return [];
+      visit(document.root);
+    }
+  } catch {
+    return [];
+  }
+
+  return [...unused].flatMap(([type, names]) =>
+    [...names].map(name => ({
+      rule: 'AX115',
+      message: `Resource "resources/${type}/${name}" has no static reference in this bundle.`,
+      start: root.nameStart,
+      end: root.nameEnd,
+      source: resourceSource,
+      severity: 'warning' as const,
+    })),
+  );
 }
 
 /**
