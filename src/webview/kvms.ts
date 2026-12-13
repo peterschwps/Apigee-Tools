@@ -4,6 +4,12 @@
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing } from 'lit';
 import { resizable, type ColumnWidths } from './columns';
+import {
+  filterButton,
+  filterChips,
+  filterMenu,
+  type FilterGroup,
+} from './filters';
 import type {
   KvmComparison,
   KvmDifference,
@@ -15,7 +21,6 @@ import type {
   WebviewMessage,
 } from '../protocol';
 import {
-  columnFilter,
   none,
   signs,
   statusIcon,
@@ -421,6 +426,24 @@ function mapPane(
   const missing = view.kvmFormats.length
     ? []
     : missingKeys(snapshot, state, map).filter(key => matches(key.name));
+  // Only the formats the map holds can be chosen
+  const filters: FilterGroup[] = [
+    {
+      label: 'Format',
+      options: Object.fromEntries(
+        (Object.keys(formats) as ValueFormat[])
+          .filter(
+            format =>
+              entries.some(entry => entry.format === format) ||
+              view.kvmFormats.includes(format),
+          )
+          .map(format => [format, formats[format]]),
+      ),
+      selected: view.kvmFormats,
+      select: kvmFormats =>
+        actions.setView({ kvmFormats: kvmFormats as ValueFormat[] }),
+    },
+  ];
   return html`
     <div class="toolbar">
       <vscode-textfield
@@ -433,7 +456,9 @@ function mapPane(
           })}
       >
         <vscode-icon slot="content-before" name="search"></vscode-icon>
+        ${filterButton('kvm-filters', filters)}
       </vscode-textfield>
+      ${filterMenu('kvm-filters', filters)}
       ${
         map.entries
           ? html`<span class="count" aria-live="polite" aria-atomic="true">
@@ -442,6 +467,7 @@ function mapPane(
           : nothing
       }
     </div>
+    ${filterChips(filters)}
     <section class="card">
       <div class="card-head">
         <h3 class="kvm-title">${map.name}</h3>
@@ -532,12 +558,6 @@ function entryTable(
   );
   const reverse =
     view.kvmSort === 'desc' ? 'Sort Ascending' : 'Sort Descending';
-  // The filter offers the formats that the map holds
-  const present = Object.fromEntries(
-    (Object.keys(formats) as ValueFormat[])
-      .filter(format => map.entries?.some(entry => entry.format === format))
-      .map(format => [format, formats[format]]),
-  ) as Record<ValueFormat, StatusInfo>;
   const query = view.kvmFilter.trim().toLowerCase();
   const only = (compare?.only ?? []).filter(
     entry =>
@@ -585,16 +605,7 @@ function entryTable(
               ${widths.handle(0, 'Name')}
             </th>
             <th scope="col" class="icon-cell">
-              <span class="column-head">
-                Format
-                ${columnFilter(
-                  'kvm-format',
-                  'Format',
-                  view.kvmFormats,
-                  present,
-                  kvmFormats => actions.setView({ kvmFormats }),
-                )}
-              </span>
+              <span class="column-head"> Format </span>
               ${widths.handle(1, 'Format')}
             </th>
             <th scope="col">Value ${widths.handle(2, 'Value')}</th>

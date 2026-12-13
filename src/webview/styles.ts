@@ -755,6 +755,75 @@ export const styles = css`
     width: 16px;
   }
 
+  /* The funnel at the end of a search field */
+  .filter-button {
+    margin-right: -2px;
+  }
+
+  /* A menu of several columns: the columns left, their states right */
+  .filter-menu.columns {
+    display: flex;
+    align-items: flex-start;
+    padding: 0;
+  }
+
+  .filter-columns,
+  .filter-menu.columns .filter-values {
+    padding: 4px;
+  }
+
+  .filter-columns {
+    min-width: 140px;
+    align-self: stretch;
+    border-right: 1px solid
+      var(--vscode-menu-separatorBackground, var(--at-border));
+  }
+
+  .filter-menu.columns .filter-values {
+    min-width: 170px;
+  }
+
+  .filter-column-label {
+    flex: 1;
+  }
+
+  .filter-column vscode-badge {
+    margin-left: 8px;
+  }
+
+  .filter-column[aria-expanded='true'] {
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+
+  /* The filters that are set, below the search field */
+  .filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 2px 0 10px;
+    border: 1px solid var(--at-border);
+    border-radius: 12px;
+    background: var(--at-surface-raised);
+  }
+
+  .chip-label {
+    font-weight: 600;
+  }
+
+  .chip-remove {
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+  }
+
   .details-title {
     display: flex;
     align-items: center;
