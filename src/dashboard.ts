@@ -304,6 +304,21 @@ export function registerDashboard(
     };
   context.subscriptions.push(
     vscode.commands.registerCommand(
+      'apigeeTools.newKvmMap',
+      async (target?: { organization?: unknown; kvmScope?: unknown }) => {
+        const { organization, kvmScope } = target ?? {};
+        if (typeof organization === 'string') {
+          await kvm.handle({
+            type: 'kvmNewMap',
+            organization,
+            ...(typeof kvmScope === 'string' && {
+              scope: kvmScope as 'environment',
+            }),
+          });
+        }
+      },
+    ),
+    vscode.commands.registerCommand(
       'apigeeTools.compareKvmMap',
       mapCommand('kvmCompare'),
     ),

@@ -459,7 +459,12 @@ export type WebviewMessage =
   | { type: 'kvmOpen'; organization: string; map: string; entry: string }
   | { type: 'kvmNewEntry'; organization: string; map: string; entry?: string }
   | { type: 'kvmDelete'; organization: string; map: string; entry: string }
-  | { type: 'kvmNewMap'; organization: string }
+  | {
+      type: 'kvmNewMap';
+      organization: string;
+      /** The section the map goes in; without one, the user chooses. */
+      scope?: KvmScope['kind'];
+    }
   | { type: 'kvmDeleteMap'; organization: string; map: string }
   // Compares a map with another environment; an empty environment ends it,
   // an absent one lets the user choose

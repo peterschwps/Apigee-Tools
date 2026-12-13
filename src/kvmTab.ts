@@ -439,30 +439,38 @@ export function kvmTab(host: KvmTabHost): KvmTab {
   }
 
   /** Asks where and how, then creates an empty map and chooses it. */
-  async function newMap(): Promise<void> {
+  async function newMap(kind?: KvmScope['kind']): Promise<void> {
     if (!state) return;
     const { organization, environment } = state;
     const title = 'New Key Value Map';
-    const where = await vscode.window.showQuickPick(
-      [
-        {
-          label: 'Environment',
-          description: `Only in ${environment}`,
-          scope: { kind: 'environment', name: environment } as KvmScope,
-        },
-        {
-          label: 'Organization',
-          description: 'In every environment',
-          scope: { kind: 'organization' } as KvmScope,
-        },
-        {
-          label: 'API Proxy',
-          description: 'For one proxy, in every environment',
-          scope: undefined,
-        },
-      ],
-      { title, placeHolder: 'Choose the scope of the map' },
-    );
+    // A section of the tree names the scope; the menu of the tab does not
+    const scopes = {
+      environment: { kind: 'environment', name: environment },
+      organization: { kind: 'organization' },
+      apiProxy: undefined,
+    } satisfies Record<KvmScope['kind'], KvmScope | undefined>;
+    const where = kind
+      ? { scope: scopes[kind] }
+      : await vscode.window.showQuickPick(
+          [
+            {
+              label: 'Environment',
+              description: `Only in ${environment}`,
+              scope: { kind: 'environment', name: environment } as KvmScope,
+            },
+            {
+              label: 'Organization',
+              description: 'In every environment',
+              scope: { kind: 'organization' } as KvmScope,
+            },
+            {
+              label: 'API Proxy',
+              description: 'For one proxy, in every environment',
+              scope: undefined,
+            },
+          ],
+          { title, placeHolder: 'Choose the scope of the map' },
+        );
     if (!where) return;
     let picked = where.scope;
     if (!picked) {
@@ -1055,7 +1063,12 @@ export function kvmTab(host: KvmTabHost): KvmTab {
       }
       if (!state || state.organization !== message.organization) return;
       if (message.type === 'kvmNewMap') {
-        await newMap();
+        const kinds: unknown[] = ['environment', 'organization', 'apiProxy'];
+        await newMap(
+          kinds.includes(message.scope)
+            ? (message.scope as KvmScope['kind'])
+            : undefined,
+        );
         return;
       }
       const map = mapOf(message.map);

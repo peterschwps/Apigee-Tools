@@ -439,6 +439,14 @@ class ApigeeDashboard extends LitElement {
           (item): item is HTMLElement =>
             item instanceof HTMLElement && item.matches('tr[data-entry]'),
         );
+      // A section of the map tree offers New Map in it
+      const section = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement &&
+            item.matches('.kvm-section-row[data-kvm-section]'),
+        );
       if (id) {
         this.dataset.vscodeContext = JSON.stringify({
           webviewSection: 'node',
@@ -453,6 +461,13 @@ class ApigeeDashboard extends LitElement {
           map: map.dataset.map,
           kvmMasked: map.dataset.masked === 'true',
           kvmComparable: map.dataset.comparable === 'true',
+          preventDefaultContextMenuItems: true,
+        });
+      } else if (section && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmSection',
+          organization: this.snapshot.organization,
+          kvmScope: section.dataset.kvmSection,
           preventDefaultContextMenuItems: true,
         });
       } else if (entry && this.snapshot?.organization) {

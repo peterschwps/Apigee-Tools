@@ -171,27 +171,30 @@ function mapList(
   const toggleProxies = () => actions.setView({ kvmProxies: !view.kvmProxies });
   return html`
     <nav class="kvm-maps" aria-label="Key value maps">
-      <div class="kvm-maps-head">
-        <h3>Maps</h3>
-        ${iconButton('add', 'New Map', () =>
-          actions.send({ type: 'kvmNewMap', organization: state.organization }),
-        )}
-      </div>
       ${section(
+        'environment',
         'Environment',
         !closed('environment'),
         () => toggle('environment'),
         list(of('environment'), selected, actions, environments),
         !of('environment').length,
+        false,
+        state.organization,
+        actions.send,
       )}
       ${section(
+        'organization',
         'Organization',
         !closed('organization'),
         () => toggle('organization'),
         list(of('organization'), selected, actions, environments),
         !of('organization').length,
+        false,
+        state.organization,
+        actions.send,
       )}
       ${section(
+        'apiProxy',
         'API Proxies',
         view.kvmProxies,
         toggleProxies,
@@ -222,6 +225,8 @@ function mapList(
         `,
         state.proxies === 'loaded' && !byProxy.length,
         state.proxies !== 'loaded' && !byProxy.length,
+        state.organization,
+        actions.send,
       )}
     </nav>
   `;
@@ -230,39 +235,57 @@ function mapList(
 /**
  * A section of the tree, which its header opens and closes; a section
  * without maps has nothing to open, nor one whose maps are still loading.
+ * Its row offers New Map in the section, shown on hover as in VS Code's
+ * Explorer.
  */
 function section(
+  scope: KvmMap['scope']['kind'],
   title: string,
   open: boolean,
   toggle: () => void,
   content: unknown,
   empty = false,
   loading = false,
+  organization = '',
+  send: KvmActions['send'] = () => undefined,
 ) {
-  if (loading) {
-    return html`<div class="kvm-section empty loading" role="status">
-      <vscode-icon name="loading" spin size="14"></vscode-icon>${title}
-      <span class="sr-only">Loading</span>
-    </div>`;
-  }
-  if (empty) {
-    return html`<div class="kvm-section empty" data-tooltip="No maps">
-      <vscode-icon name="blank" size="14"></vscode-icon>${title}
-    </div>`;
-  }
+  const label = loading
+    ? html`<div class="kvm-section" role="status">
+        <vscode-icon name="loading" spin size="14"></vscode-icon>${title}
+        <span class="sr-only">Loading</span>
+      </div>`
+    : empty
+      ? html`<div class="kvm-section" data-tooltip="No maps">
+          <vscode-icon name="blank" size="14"></vscode-icon>${title}
+        </div>`
+      : html`<button
+          class="kvm-section"
+          aria-expanded=${open ? 'true' : 'false'}
+          @click=${toggle}
+        >
+          <vscode-icon
+            name=${open ? 'chevron-down' : 'chevron-right'}
+            size="14"
+          ></vscode-icon>
+          ${title}
+        </button>`;
+  const add = `New Map in ${title}`;
   return html`
-    <button
-      class="kvm-section"
-      aria-expanded=${open ? 'true' : 'false'}
-      @click=${toggle}
+    <div
+      class="kvm-section-row ${empty || loading ? 'empty' : ''}"
+      data-kvm-section=${scope}
     >
-      <vscode-icon
-        name=${open ? 'chevron-down' : 'chevron-right'}
-        size="14"
-      ></vscode-icon>
-      ${title}
-    </button>
-    ${open ? content : nothing}
+      ${label}
+      <button
+        class="icon-button kvm-section-add"
+        data-tooltip=${add}
+        aria-label=${add}
+        @click=${() => send({ type: 'kvmNewMap', organization, scope })}
+      >
+        <vscode-icon name="add" size="14"></vscode-icon>
+      </button>
+    </div>
+    ${open && !empty && !loading ? content : nothing}
   `;
 }
 

@@ -1696,21 +1696,31 @@ export const styles = css`
     padding-right: 12px;
   }
 
-  .kvm-maps-head {
+  /*
+   * Section rows as VS Code draws the headers of its views: as wide as the
+   * map rows, lit on hover, with New Map at the right where the counters of
+   * the maps stand
+   */
+  .kvm-section-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 6px;
+    height: 22px;
+    margin: 4px -6px 0 0;
+    padding-right: 6px;
+    border-radius: 3px;
   }
 
-  /* Section headers as VS Code draws those of its views */
+  .kvm-section-row:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
   .kvm-section {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 2px;
     height: 22px;
-    margin: 4px 0 0;
-    padding: 0 4px 0 0;
+    padding: 0;
     border: 0;
     border-radius: 3px;
     background: none;
@@ -1718,23 +1728,30 @@ export const styles = css`
     font: inherit;
     font-size: 11px;
     font-weight: 600;
+    text-align: left;
     text-transform: uppercase;
     cursor: pointer;
   }
 
   /* Faded rather than grey, which looks thinner than the other headers */
-  .kvm-section.empty {
-    width: fit-content;
+  .kvm-section-row.empty .kvm-section {
     opacity: 0.5;
     cursor: default;
   }
 
-  .kvm-section:not(.empty):hover {
-    background: var(--vscode-list-hoverBackground);
-  }
-
   .kvm-section vscode-icon {
     color: inherit;
+  }
+
+  .kvm-section-add {
+    width: 21px;
+    height: 20px;
+    opacity: 0;
+  }
+
+  .kvm-section-row:hover .kvm-section-add,
+  .kvm-section-row:focus-within .kvm-section-add {
+    opacity: 1;
   }
 
   .kvm-list {

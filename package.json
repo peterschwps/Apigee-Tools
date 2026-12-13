@@ -193,6 +193,11 @@
         "category": "Apigee Tools"
       },
       {
+        "command": "apigeeTools.newKvmMap",
+        "title": "New Map",
+        "category": "Apigee Tools"
+      },
+      {
         "command": "apigeeTools.compareKvmMap",
         "title": "Compare",
         "category": "Apigee Tools"
@@ -274,6 +279,10 @@
         {
           "command": "apigeeTools.deleteKvmMap",
           "when": "false"
+        },
+        {
+          "command": "apigeeTools.newKvmMap",
+          "when": "false"
         }
       ],
       "editor/title": [
@@ -299,6 +308,11 @@
         }
       ],
       "webview/context": [
+        {
+          "command": "apigeeTools.newKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmSection'",
+          "group": "map@1"
+        },
         {
           "command": "apigeeTools.pin",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && !nodePinned",
