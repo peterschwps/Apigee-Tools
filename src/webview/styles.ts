@@ -1596,9 +1596,10 @@ export const styles = css`
     cursor: pointer;
   }
 
+  /* Faded rather than grey, which looks thinner than the other headers */
   .kvm-section.empty {
     width: fit-content;
-    color: var(--vscode-descriptionForeground);
+    opacity: 0.5;
     cursor: default;
   }
 
