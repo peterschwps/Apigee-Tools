@@ -1591,12 +1591,12 @@ export const styles = css`
   }
 
   /*
-   * The tab panel clips the 4 px that sections reach to the left, which a
-   * chevron leaves empty; the loading icon stays inside, and its text where
-   * the others start.
+   * Tree sections reach 4 px to the left, so that their chevrons line up
+   * with the header; the tab panel shows them instead of clipping them
    */
-  .kvm-section.loading vscode-icon {
-    margin: 0 -2px 0 4px;
+  vscode-tab-panel {
+    overflow: clip;
+    overflow-clip-margin: 4px;
   }
 
   /* Faded rather than grey, which looks thinner than the other headers */
