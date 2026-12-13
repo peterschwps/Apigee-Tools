@@ -2,6 +2,7 @@
 // environment, their errors and warnings in full, and its bundle in the
 // workspace.
 import { html, nothing } from 'lit';
+import { resizable, type ColumnWidths } from './columns';
 import type { Cell, LocalBundle, Row } from '../protocol';
 import {
   comparisons,
@@ -35,7 +36,12 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['second', 1_000],
 ];
 
-export function details(snapshot: Loaded, row: Row, actions: Actions) {
+export function details(
+  snapshot: Loaded,
+  row: Row,
+  actions: Actions,
+  columns: ColumnWidths,
+) {
   const deployments = snapshot.overview.environments.map(
     ({ name }) => [name, row.cells[name]] as const,
   );
@@ -47,6 +53,10 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
   );
   const proxy = row.kind === 'apis';
   const type = proxy ? proxyType(row) : undefined;
+  const count = proxy ? 6 : 5;
+  const widths = resizable(`details-${count}`, count, columns, saved =>
+    actions.setView({ columns: saved }),
+  );
   return html`
     <div class="page">
       <header class="details-head">
@@ -117,14 +127,29 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
       <section class="card">
         <div class="card-head"><h3>Deployments</h3></div>
         <div class="table-scroll">
-          <table class="deployments">
+          <table class="deployments resizable ${widths.sized ? 'sized' : ''}">
+            ${widths.colgroup}
             <thead>
               <tr>
-                <th scope="col">Environment</th>
-                <th scope="col" class="icon-cell">Status</th>
-                <th scope="col" class="revision">Revision</th>
-                <th scope="col" class="fit">Deployed</th>
-                ${proxy ? html`<th scope="col" class="fit">Base Path</th>` : nothing}
+                <th scope="col">
+                  Environment ${widths.handle(0, 'Environment')}
+                </th>
+                <th scope="col" class="icon-cell">
+                  Status ${widths.handle(1, 'Status')}
+                </th>
+                <th scope="col" class="revision">
+                  Revision ${widths.handle(2, 'Revision')}
+                </th>
+                <th scope="col" class="fit">
+                  Deployed ${widths.handle(3, 'Deployed')}
+                </th>
+                ${
+                  proxy
+                    ? html`<th scope="col" class="fit">
+                        Base Path ${widths.handle(4, 'Base Path')}
+                      </th>`
+                    : nothing
+                }
                 <th scope="col" class="icon-cell">Workspace</th>
               </tr>
             </thead>

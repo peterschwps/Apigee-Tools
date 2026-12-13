@@ -3,6 +3,7 @@
 // the right. Entries open in editors beside the dashboard.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing } from 'lit';
+import { resizable, type ColumnWidths } from './columns';
 import type {
   KvmComparison,
   KvmDifference,
@@ -38,6 +39,8 @@ export type KvmView = {
   kvmProxies: boolean;
   /** The sections of the map tree that are closed. */
   kvmClosed: KvmSection[];
+  /** Column widths a user set, by table. */
+  columns: ColumnWidths;
 };
 
 export type KvmActions = {
@@ -544,12 +547,18 @@ function entryTable(
   );
   const columns = compare ? 4 : 3;
   const rows = sorted.length + missing.length + only.length;
+  const widths = resizable(`kvm-${columns}`, columns, view.columns, saved =>
+    actions.setView({ columns: saved }),
+  );
   return html`
     <div class="table-scroll">
-      <table class="deployments kvm-entries ${compare ? 'compared' : ''}">
+      <table
+        class="deployments kvm-entries resizable ${compare ? 'compared' : ''} ${widths.sized ? 'sized' : ''}"
+      >
         <caption class="sr-only">
           Entries of ${map.name}
         </caption>
+        ${widths.colgroup}
         <thead>
           <tr>
             <th
@@ -573,6 +582,7 @@ function entryTable(
                   ></vscode-icon>
                 </button>
               </span>
+              ${widths.handle(0, 'Name')}
             </th>
             <th scope="col" class="icon-cell">
               <span class="column-head">
@@ -585,8 +595,9 @@ function entryTable(
                   kvmFormats => actions.setView({ kvmFormats }),
                 )}
               </span>
+              ${widths.handle(1, 'Format')}
             </th>
-            <th scope="col">Value</th>
+            <th scope="col">Value ${widths.handle(2, 'Value')}</th>
             ${
               compare
                 ? html`<th scope="col" class="icon-cell kvm-compared">

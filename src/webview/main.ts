@@ -36,6 +36,7 @@ import {
   type DeploymentView,
   type Loaded,
 } from './deployments';
+import { validWidths } from './columns';
 import { details } from './details';
 import {
   drawLinks,
@@ -326,6 +327,7 @@ class ApigeeDashboard extends LitElement {
       kvmSort: saved?.kvmSort === 'desc' ? 'desc' : 'asc',
       kvmFormats: Array.isArray(saved?.kvmFormats) ? saved.kvmFormats : [],
       kvmProxies: saved?.kvmProxies === true,
+      columns: validWidths(saved?.columns),
       kvmClosed: Array.isArray(saved?.kvmClosed)
         ? saved.kvmClosed.filter(
             (key: unknown) => key === 'environment' || key === 'organization',
@@ -782,7 +784,7 @@ class ApigeeDashboard extends LitElement {
       item => item.kind === view.kind && item.name === view.detail,
     );
     return row
-      ? details(snapshot, row, this.actions)
+      ? details(snapshot, row, this.actions, this.view.columns)
       : deployments(snapshot, view, this.actions);
   }
 }

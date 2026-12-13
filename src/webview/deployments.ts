@@ -3,6 +3,7 @@
 // name opens its details.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing } from 'lit';
+import { resizable, type ColumnWidths } from './columns';
 import type {
   Cell,
   Kind,
@@ -33,6 +34,8 @@ export type DeploymentView = {
   sort: 'asc' | 'desc';
   /** The proxy or shared flow of `kind` whose details show, if any. */
   detail: string;
+  /** Column widths a user set, by table. */
+  columns: ColumnWidths;
 };
 
 /** How the tabs report actions: messages to the extension and view changes. */
@@ -498,12 +501,16 @@ function table(
   const order = view.sort === 'desc' ? -1 : 1;
   const sorted = [...rows].sort((a, b) => order * a.name.localeCompare(b.name));
   const reverse = view.sort === 'desc' ? 'Sort Ascending' : 'Sort Descending';
+  const widths = resizable('deployments', 4, view.columns, columns =>
+    actions.setView({ columns }),
+  );
   return html`
     <div class="table-scroll">
-      <table class="deployments">
+      <table class="deployments resizable ${widths.sized ? 'sized' : ''}">
         <caption class="sr-only">
           ${label} in ${environment}
         </caption>
+        ${widths.colgroup}
         <thead>
           <tr>
             <th
@@ -527,6 +534,7 @@ function table(
                   ></vscode-icon>
                 </button>
               </span>
+              ${widths.handle(0, 'Name')}
             </th>
             <th scope="col" class="icon-cell">
               <span class="column-head">
@@ -539,8 +547,11 @@ function table(
                   status => actions.setView({ status }),
                 )}
               </span>
+              ${widths.handle(1, 'Status')}
             </th>
-            <th scope="col" class="revision">Revision</th>
+            <th scope="col" class="revision">
+              Revision ${widths.handle(2, 'Revision')}
+            </th>
             <th scope="col" class="icon-cell">
               <span class="column-head">
                 Workspace

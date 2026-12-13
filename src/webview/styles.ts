@@ -477,6 +477,75 @@ export const styles = css`
     text-align: center;
   }
 
+  /*
+   * Columns a user resizes: a handle at the right edge of a header, whose
+   * line shows in the header while it is hovered, focused, or dragged. Once
+   * a width changed, the columns keep the widths of their col elements.
+   */
+  .resizable thead th {
+    position: relative;
+  }
+
+  .resizable.sized {
+    table-layout: fixed;
+  }
+
+  /*
+   * Header and row selectors, to win over the widths of single tables.
+   * Headers never clip: their handle reaches past their edge, and a column
+   * is never narrower than its header anyway.
+   */
+  .resizable.sized thead th {
+    width: auto;
+  }
+
+  .resizable.sized tbody th,
+  .resizable.sized tbody td {
+    width: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .column-resizer {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .column-resizer::after {
+    content: '';
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 3px;
+    width: 2px;
+    border-radius: 1px;
+  }
+
+  .column-resizer:hover::after,
+  .column-resizer:focus-visible::after,
+  .column-resizer.dragging::after {
+    background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+  }
+
+  .column-resizer:focus-visible {
+    outline: none;
+  }
+
+  /* A hidden copy of a cell's content, which measures what it needs */
+  .column-probe {
+    position: absolute;
+    visibility: hidden;
+    width: max-content;
+    white-space: nowrap;
+  }
+
   /* Columns of the details that are as narrow as their content */
   .deployments .fit {
     width: 1%;
