@@ -291,6 +291,12 @@ export const styles = css`
     height: 16px;
   }
 
+  .kvm-section.loading vscode-progress-ring {
+    width: 12px;
+    height: 12px;
+    margin: 0 3px 0 1px;
+  }
+
   /* Notices: a colored edge and icon, theme-colored text */
   .notice {
     display: grid;

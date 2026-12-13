@@ -213,6 +213,7 @@ function mapList(
           }
         `,
         state.proxies === 'loaded' && !byProxy.length,
+        state.proxies !== 'loaded' && !byProxy.length,
       )}
     </nav>
   `;
@@ -220,7 +221,7 @@ function mapList(
 
 /**
  * A section of the tree, which its header opens and closes; a section
- * without maps has nothing to open.
+ * without maps has nothing to open, nor one whose maps are still loading.
  */
 function section(
   title: string,
@@ -228,7 +229,14 @@ function section(
   toggle: () => void,
   content: unknown,
   empty = false,
+  loading = false,
 ) {
+  if (loading) {
+    return html`<div class="kvm-section empty loading" role="status">
+      <vscode-progress-ring></vscode-progress-ring>${title}
+      <span class="sr-only">Loading</span>
+    </div>`;
+  }
   if (empty) {
     return html`<div class="kvm-section empty" data-tooltip="No maps">
       <vscode-icon name="blank" size="14"></vscode-icon>${title}
