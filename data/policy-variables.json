@@ -1,0 +1,194 @@
+{
+  "reviewedAt": "2026-12-13",
+  "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/reference-overview-policy",
+  "description": "Flow variable prefixes that the policy reference pages document before a policy's name, such as verifyapikey in verifyapikey.{policy_name}.client_id and the fault variable assignmessage.{policy_name}.failed. Renaming a policy updates variables that start with one of its prefixes followed by its name. Prefixes are compared ignoring case because the pages spell them inconsistently.",
+  "prefixes": {
+    "AccessControl": [
+      "acl"
+    ],
+    "AccessEntity": [
+      "AccessEntity"
+    ],
+    "AssertCondition": [
+      "AssertCondition"
+    ],
+    "AssignMessage": [
+      "assignmessage"
+    ],
+    "BasicAuthentication": [
+      "BasicAuthentication"
+    ],
+    "CORS": [
+      "cors"
+    ],
+    "DecodeJWS": [
+      "jws"
+    ],
+    "DecodeJWT": [
+      "jwt"
+    ],
+    "DeleteOAuthV2Info": [
+      "oauthV2"
+    ],
+    "ExternalCallout": [
+      "externalcallout"
+    ],
+    "ExtractVariables": [
+      "extractvariables"
+    ],
+    "GenerateJWS": [
+      "jws"
+    ],
+    "GenerateJWT": [
+      "jwt"
+    ],
+    "GetOAuthV2Info": [
+      "oauthV2",
+      "oauthv2accesstoken",
+      "oauthv2authcode",
+      "oauthv2client",
+      "oauthv2refreshtoken"
+    ],
+    "HMAC": [
+      "hmac"
+    ],
+    "HTTPModifier": [
+      "httpmodifier"
+    ],
+    "IntegrationCallout": [
+      "IntegrationCallout"
+    ],
+    "JSONThreatProtection": [
+      "jsonattack"
+    ],
+    "JSONToXML": [
+      "jsontoxml"
+    ],
+    "JavaCallout": [
+      "javacallout"
+    ],
+    "Javascript": [
+      "javascript"
+    ],
+    "LLMTokenQuota": [
+      "ratelimit",
+      "llmtokenquota"
+    ],
+    "LookupCache": [
+      "lookupcache"
+    ],
+    "MessageLogging": [
+      "messagelogging"
+    ],
+    "MonetizationLimitsCheck": [
+      "MonetizationLimitsCheck"
+    ],
+    "OASValidation": [
+      "OASValidation"
+    ],
+    "OAuthV2": [
+      "oauthV2",
+      "oauthv2accesstoken",
+      "oauthv2authcode"
+    ],
+    "ParseDialogflowRequest": [
+      "ParseDialogflowRequest"
+    ],
+    "ParsePayload": [
+      "parsepayload"
+    ],
+    "PopulateCache": [
+      "populatecache"
+    ],
+    "PromptTokenLimit": [
+      "ratelimit"
+    ],
+    "PublishMessage": [
+      "publishmessage"
+    ],
+    "Quota": [
+      "ratelimit"
+    ],
+    "RaiseFault": [
+      "raisefault"
+    ],
+    "ReadPropertySet": [
+      "readpropertyset"
+    ],
+    "RegularExpressionProtection": [
+      "regularexpressionprotection"
+    ],
+    "ResponseCache": [
+      "responsecache"
+    ],
+    "RevokeOAuthV2": [
+      "oauthV2"
+    ],
+    "SanitizeModelResponse": [
+      "SanitizeModelResponse"
+    ],
+    "SanitizeUserPrompt": [
+      "SanitizeUserPrompt"
+    ],
+    "Script": [
+      "pythonscript"
+    ],
+    "SemanticCacheLookup": [
+      "SemanticCacheLookup",
+      "semanticcache.lookup"
+    ],
+    "SemanticCachePopulate": [
+      "SemanticCachePopulate"
+    ],
+    "ServiceCallout": [
+      "servicecallout"
+    ],
+    "SetDialogflowResponse": [
+      "setdialogflowresponse"
+    ],
+    "SetIntegrationRequest": [
+      "SetIntegrationRequest"
+    ],
+    "SetOAuthV2Info": [
+      "oauthV2",
+      "oauthv2accesstoken"
+    ],
+    "SpikeArrest": [
+      "ratelimit"
+    ],
+    "TraceCapture": [
+      "tracecapture"
+    ],
+    "VerifyAPIKey": [
+      "verifyapikey",
+      "oauthV2"
+    ],
+    "VerifyIAM": [
+      "verifyiam"
+    ],
+    "VerifyJWS": [
+      "jws"
+    ],
+    "VerifyJWT": [
+      "jwt"
+    ],
+    "XMLThreatProtection": [
+      "xmlattack"
+    ],
+    "XMLToJSON": [
+      "xmltojson"
+    ]
+  },
+  "withoutVariables": [
+    "DataCapture",
+    "FlowCallout",
+    "GenerateSAMLAssertion",
+    "GraphQL",
+    "InvalidateCache",
+    "KeyValueMapOperations",
+    "MessageValidation",
+    "ResetQuota",
+    "ValidateSAMLAssertion",
+    "XSL"
+  ]
+}

@@ -24,6 +24,13 @@ import {
   type Workspace,
 } from './navigation';
 import {
+  planPolicyRename,
+  policyNameAt,
+  type PolicyRename,
+  type RenameGroup,
+  type RenameWorkspace,
+} from './rename';
+import {
   loadSpecifications,
   type DocumentKind,
   type DocumentSpec,
@@ -85,6 +92,13 @@ const navigationWorkspace: Workspace = {
   sharedFlowDescriptors: () => bundleFiles('**/sharedflowbundle/*.xml'),
   policyFiles: () =>
     bundleFiles('**/{apiproxy,sharedflowbundle}/policies/*.xml'),
+};
+
+/** Reads files for renames, which also search flow variables in scripts. */
+const renameWorkspace: RenameWorkspace = {
+  ...navigationWorkspace,
+  bundleFiles: () =>
+    bundleFiles('**/{apiproxy,sharedflowbundle}/**/*.{xml,js,jsc,py,xsl,xslt}'),
 };
 
 /** Activates diagnostics, quick fixes, and completion for Apigee bundle XML. */
@@ -214,6 +228,7 @@ export function activate(context: vscode.ExtensionContext): void {
       xmlFiles,
       referenceProvider(specs),
     ),
+    vscode.languages.registerRenameProvider(xmlFiles, renameProvider(specs)),
     vscode.languages.registerDocumentSymbolProvider(
       xmlFiles,
       outlineProvider(specs),
@@ -363,6 +378,115 @@ function referenceProvider(
       return places.map(toLocation);
     },
   };
+}
+
+/**
+ * Renames a policy with its file, manifest entries, flow steps, and flow
+ * variables. Variables in other bundles need confirmation in the preview.
+ */
+function renameProvider(specs: readonly DocumentSpec[]): vscode.RenameProvider {
+  return {
+    prepareRename(document, position) {
+      const symbol = renameSymbol(document, position, specs);
+      if (!symbol) {
+        throw new Error(
+          "Rename works on policy names: a policy's name attribute, a flow step, or a manifest entry.",
+        );
+      }
+      return {
+        range: toRange(document, symbol.start, symbol.end),
+        placeholder: symbol.name,
+      };
+    },
+    async provideRenameEdits(document, position, newName) {
+      const symbol = renameSymbol(document, position, specs);
+      if (!symbol) return undefined;
+      // A RenameError's message is shown in the rename field
+      const rename = await planPolicyRename(
+        symbol,
+        document.uri.fsPath,
+        newName,
+        renameWorkspace,
+      );
+      return toWorkspaceEdit(rename);
+    },
+  };
+}
+
+function renameSymbol(
+  document: vscode.TextDocument,
+  position: vscode.Position,
+  specs: readonly DocumentSpec[],
+): NamedSymbol | undefined {
+  if (!applicable(document, specs)) return undefined;
+  return policyNameAt(
+    document.getText(),
+    document.offsetAt(position),
+    classifyDocument(document.uri.fsPath),
+  );
+}
+
+/**
+ * Converts a rename to a workspace edit whose entries the preview groups by
+ * their reason; variables of other bundles start unchecked there.
+ */
+function toWorkspaceEdit(rename: PolicyRename): vscode.WorkspaceEdit {
+  const edit = new vscode.WorkspaceEdit();
+  const groups = new Map<string, vscode.WorkspaceEditEntryMetadata>();
+  // The preview shows one group per reason and per other bundle
+  const metadata = (
+    group: RenameGroup,
+    bundle: string,
+  ): vscode.WorkspaceEditEntryMetadata => {
+    const key = group === 'otherBundles' ? `${group}:${bundle}` : group;
+    const entry = groups.get(key) ?? renameMetadata(group, bundle);
+    groups.set(key, entry);
+    return entry;
+  };
+  // Move the policy file first and edit it at its new path, since VS Code
+  // orders file operations first when it passes an edit between extensions
+  const { move } = rename;
+  if (move) {
+    edit.renameFile(
+      vscode.Uri.file(move.from),
+      vscode.Uri.file(move.to),
+      { overwrite: false },
+      metadata('policy', ''),
+    );
+  }
+  for (const change of rename.changes) {
+    const file = change.file === move?.from ? move.to : change.file;
+    edit.replace(
+      vscode.Uri.file(file),
+      toLocation(change).range,
+      change.text,
+      metadata(change.group, change.bundle),
+    );
+  }
+  return edit;
+}
+
+function renameMetadata(
+  group: RenameGroup,
+  bundle: string,
+): vscode.WorkspaceEditEntryMetadata {
+  switch (group) {
+    case 'policy':
+      return { label: 'Policy name and file', needsConfirmation: false };
+    case 'references':
+      return {
+        label: 'Manifest entries and flow steps',
+        needsConfirmation: false,
+      };
+    case 'variables':
+      return { label: 'Flow variables', needsConfirmation: false };
+    case 'otherBundles':
+      return {
+        label: `Flow variables in ${bundle}`,
+        description: 'Check whether they read this policy',
+        needsConfirmation: true,
+      };
+  }
 }
 
 /** Outlines the flows, steps, and route rules of endpoints and shared flows. */

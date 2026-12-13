@@ -182,6 +182,21 @@ The **Outline** view and breadcrumbs show the flows of proxy endpoints, target e
 
 Navigation reads the other files from disk, or from the editor if they have unsaved changes. Names with templates, such as `{flow.variable}`, are not followed, and files matching `apigeeTools.exclude` or under `node_modules` or `target` are left out of the workspace search.
 
+## Renaming policies
+
+**Rename Symbol** (F2) renames a policy everywhere it is named. Start on the policy's `name` attribute, on a `Step/Name` that runs it, or on its `Policy` entry in the proxy or shared flow manifest. The rename changes:
+
+- the `name` attribute, and the `DisplayName` if it equals the old name
+- the policy file, `policies/<name>.xml`
+- the manifest entry and every step that runs the policy, including fault rules
+- flow variables that carry the policy's name, such as `verifyapikey.VA-Key.client_id`, `ratelimit.Q-PerApp.available.count`, or `assignmessage.AM-Headers.failed`
+
+Flow variables are found in conditions, policy XML, and JavaScript, Python, and XSL resources. Only the variable prefixes documented for the policy's type are matched, ignoring case. A policy named `content` therefore does not change `request.content`.
+
+Press **Enter** to apply the rename or **Shift+Enter** to review it in the Refactor Preview first. Policies in different bundles can read each other's variables when they run in the same proxy, for example two shared flows called from one proxy. Matching variables in other bundles of the workspace may also belong to a different policy with the same name, so the preview opens for them automatically and lists them per bundle, unchecked. Check the ones that read the renamed policy before applying.
+
+The rename is refused if the new name contains characters other than letters, digits, periods, underscores, hyphens, dollar signs, spaces, and percent signs, or if another policy or file in the bundle already uses it. Variable names that are built at runtime, such as `'verifyapikey.' + name` in JavaScript, are not found.
+
 ## Command line
 
 The same checks run outside VS Code with the `@peterschwps/apigee-tools` package. It requires Node.js 20.1 or later:
