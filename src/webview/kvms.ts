@@ -314,10 +314,9 @@ function mapItem(
               ></span
             >`
           : count === undefined
-            ? html`<span data-tooltip="Reading…"
-                >${statusIcon(signs.loading)}<span class="sr-only"
-                  >Reading…</span
-                ></span
+            ? html`<span class="kvm-reading" data-tooltip="Reading…"
+                ><vscode-icon name="loading" spin size="14"></vscode-icon
+                ><span class="sr-only">Reading…</span></span
               >`
             : html`<vscode-badge variant="counter"
                 >${count}<span class="sr-only">

@@ -1633,6 +1633,14 @@ export const styles = css`
     cursor: pointer;
   }
 
+  /* A map being read spins where its counter will stand, centred like it */
+  .kvm-reading {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: 21px;
+  }
+
   .kvm-list.nested .kvm-map {
     padding-left: 30px;
   }
