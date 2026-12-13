@@ -200,6 +200,19 @@ Press **Enter** to apply the rename or **Shift+Enter** to review it in the Refac
 
 The rename is refused if the new name contains characters other than letters, digits, periods, underscores, hyphens, dollar signs, spaces, and percent signs, or if another policy or file in the bundle already uses it. Variable names that are built at runtime, such as `'verifyapikey.' + name` in JavaScript, are not found.
 
+## Renaming API proxies and shared flows
+
+**Rename Symbol** (F2) also renames an API proxy or shared flow. Start on the `name` attribute of its descriptor, such as `apiproxy/orders.xml`, on the `SharedFlowBundle` of a FlowCallout policy, or on the `APIProxy` of a `LocalTargetConnection` in a target endpoint or ServiceCallout policy. The rename changes:
+
+- the `name` attribute, and the `DisplayName` if it equals the old name
+- the descriptor file and the folder that contains `apiproxy` or `sharedflowbundle`, if they carry the old name
+- FlowCallout policies that call the shared flow, and target endpoints and ServiceCallout policies that call the proxy through a `LocalTargetConnection`, in all bundles of the workspace
+- in an Apigee workspace of Cloud Code, the entries in the `deployments.json` and `flowhooks.json` of each environment, and the proxies of the API products in `tests/*/products.json`
+
+As with policies, **Shift+Enter** opens the Refactor Preview first. If another bundle in the workspace has the same name, for example an archived copy, its references may be meant instead: the rename then has to start at the descriptor of the bundle to rename, and the preview lists the references unchecked. Names may contain only letters, digits, underscores, and hyphens, and the rename is refused if a proxy or shared flow of the new name, or a file or folder of that name, already exists.
+
+Apigee identifies proxies and shared flows by name. A renamed bundle is a new proxy or shared flow on its next deployment: the one with the old name stays deployed until you undeploy it, and analytics and the revision history stay with the old name. Conditions that compare `apiproxy.name` with a name are not changed.
+
 ## Command line
 
 The same checks run outside VS Code with the `@peterschwps/apigee-tools` package. It requires Node.js 20.1 or later:
