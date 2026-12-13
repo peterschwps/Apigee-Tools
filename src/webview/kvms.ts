@@ -422,7 +422,7 @@ function mapPane(
             kvmFilter: (event.target as VscodeTextfield).value,
           })}
       >
-        <vscode-icon slot="content-before" name="filter"></vscode-icon>
+        <vscode-icon slot="content-before" name="search"></vscode-icon>
       </vscode-textfield>
       ${
         map.entries
