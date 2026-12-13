@@ -17,10 +17,18 @@ import { parseXml, type XmlAttribute, type XmlNode } from './xml';
 
 /**
  * Why a change is part of a rename: the policy itself, a manifest entry or
- * flow step, or a flow variable in the policy's bundle or in another bundle.
+ * flow step, or a flow variable in the policy's bundle or in another bundle;
+ * for a proxy or shared flow, the bundle itself, the bundles that call it, or
+ * environment and test configuration.
  */
 export type RenameGroup =
-  'policy' | 'references' | 'variables' | 'otherBundles';
+  | 'policy'
+  | 'references'
+  | 'variables'
+  | 'otherBundles'
+  | 'bundle'
+  | 'callers'
+  | 'configuration';
 
 /** Replaces the range of a place with new text. */
 export type RenameChange = Place & {
@@ -28,20 +36,33 @@ export type RenameChange = Place & {
   group: RenameGroup;
   /** The name of the bundle that contains the file. */
   bundle: string;
+  /** Whether the change may not belong to the rename and needs a check. */
+  confirm?: boolean;
 };
 
-/** The changes of a rename and the policy file's new path, if it moves. */
-export type PolicyRename = {
-  changes: RenameChange[];
-  move?: { from: string; to: string };
-};
+/** Moves a file or folder. */
+export type RenameMove = { from: string; to: string };
 
-/** Lists the text files of all bundles, for flow variables. */
+/**
+ * The changes of a rename at the original paths, and the files or folders
+ * that move, in order.
+ */
+export type PlannedRename = { changes: RenameChange[]; moves: RenameMove[] };
+
+/**
+ * Lists the files of the workspace's bundles and configuration that a rename
+ * may change.
+ */
 export type RenameWorkspace = Workspace & {
+  /** Lists the text files of all bundles, for flow variables. */
   bundleFiles(): Promise<string[]>;
+  /** Lists the top-level descriptors of the API proxy bundles. */
+  proxyDescriptors(): Promise<string[]>;
+  /** Lists environment deployments and flow hooks, and test API products. */
+  configurationFiles(): Promise<string[]>;
 };
 
-/** Reports why a policy cannot be renamed, in words for the user. */
+/** Reports why something cannot be renamed, in words for the user. */
 export class RenameError extends Error {}
 
 // Flow variable prefixes by policy type, such as verifyapikey for VerifyAPIKey
@@ -113,7 +134,7 @@ export async function planPolicyRename(
   filePath: string,
   newName: string,
   workspace: RenameWorkspace,
-): Promise<PolicyRename> {
+): Promise<PlannedRename> {
   const bundleRoot = findBundleRoot(filePath);
   if (!bundleRoot) {
     throw new RenameError(
@@ -137,7 +158,9 @@ export async function planPolicyRename(
     newName + path.extname(definition.file),
   );
   checkConflicts(newName, newFile, definition, policies);
-  if (newName === oldName && newName === oldStem) return { changes: [] };
+  if (newName === oldName && newName === oldStem) {
+    return { changes: [], moves: [] };
+  }
 
   const bundle = bundleName(bundleRoot);
   const changes: RenameChange[] = [];
@@ -154,6 +177,7 @@ export async function planPolicyRename(
       text: newName,
       group,
       bundle: owner,
+      ...(group === 'otherBundles' ? { confirm: true } : {}),
     });
   };
 
@@ -224,7 +248,7 @@ export async function planPolicyRename(
 
   return {
     changes,
-    move: oldStem === newName ? undefined : { from: file, to: newFile },
+    moves: oldStem === newName ? [] : [{ from: file, to: newFile }],
   };
 }
 
@@ -441,7 +465,7 @@ function manifestEntries(root: XmlNode) {
 }
 
 /** Lists the files of a directory, sorted; none if it cannot be read. */
-async function filesIn(
+export async function filesIn(
   directory: string,
   recursive = false,
 ): Promise<string[]> {
@@ -460,7 +484,7 @@ async function filesIn(
 }
 
 /** Reads a file, or returns nothing if it cannot be read. */
-async function readOrSkip(
+export async function readOrSkip(
   file: string,
   workspace: Workspace,
 ): Promise<string | undefined> {
@@ -472,11 +496,11 @@ async function readOrSkip(
 }
 
 /** Returns the bundle's name: the directory that contains `apiproxy`. */
-function bundleName(bundleRoot: string): string {
+export function bundleName(bundleRoot: string): string {
   return path.basename(path.dirname(bundleRoot));
 }
 
-function fileStem(file: string): string {
+export function fileStem(file: string): string {
   return path.basename(file, path.extname(file));
 }
 

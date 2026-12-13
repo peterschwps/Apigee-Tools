@@ -441,6 +441,84 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'renaming a shared flow moves its folder and updates callers and deployments',
+    async () => {
+      const files: Record<string, string> = {
+        'rename-flow/sharedflowbundle/rename-flow.xml':
+          '<SharedFlowBundle name="rename-flow">\n  <DisplayName>rename-flow</DisplayName>\n</SharedFlowBundle>\n',
+        'rename-caller/apiproxy/policies/FC-Flow.xml':
+          '<FlowCallout name="FC-Flow">\n  <SharedFlowBundle>rename-flow</SharedFlowBundle>\n</FlowCallout>\n',
+        'environments/dev/deployments.json':
+          '{\n  "proxies": ["rename-caller"],\n  "sharedflows": ["rename-flow"]\n}\n',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        await vscode.workspace.fs.writeFile(
+          workspaceFile(...file.split('/')),
+          Buffer.from(text),
+        );
+      }
+      try {
+        const descriptor = await open(
+          'rename-flow',
+          'sharedflowbundle',
+          'rename-flow.xml',
+        );
+        const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          'vscode.executeDocumentRenameProvider',
+          descriptor.uri,
+          descriptor.positionAt(
+            descriptor.getText().indexOf('rename-flow"') + 1,
+          ),
+          'renamed-flow',
+        );
+        assert.ok(await vscode.workspace.applyEdit(edit));
+
+        // The descriptor moved with its folder and was edited at its new path
+        const moved = await vscode.workspace.openTextDocument(
+          workspaceFile('renamed-flow', 'sharedflowbundle', 'renamed-flow.xml'),
+        );
+        assert.match(moved.getText(), /<SharedFlowBundle name="renamed-flow">/);
+        assert.match(moved.getText(), /<DisplayName>renamed-flow</);
+        await assert.rejects(
+          Promise.resolve(
+            vscode.workspace.fs.stat(workspaceFile('rename-flow')),
+          ),
+        );
+        const callout = await vscode.workspace.openTextDocument(
+          workspaceFile('rename-caller', 'apiproxy', 'policies', 'FC-Flow.xml'),
+        );
+        assert.match(
+          callout.getText(),
+          /<SharedFlowBundle>renamed-flow<\/SharedFlowBundle>/,
+        );
+        const deployments = await vscode.workspace.openTextDocument(
+          workspaceFile('environments', 'dev', 'deployments.json'),
+        );
+        assert.match(
+          deployments.getText(),
+          /"sharedflows": \["renamed-flow"\]/,
+        );
+      } finally {
+        await vscode.workspace.saveAll(false);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
+        for (const folder of [
+          'rename-flow',
+          'renamed-flow',
+          'rename-caller',
+          'environments',
+        ]) {
+          await Promise.resolve(
+            vscode.workspace.fs.delete(workspaceFile(folder), {
+              recursive: true,
+            }),
+          ).catch(() => undefined);
+        }
+      }
+    },
+  ],
+  [
     'activation runs no gcloud command',
     async () => {
       assert.deepEqual(gcloudCalls(), []);

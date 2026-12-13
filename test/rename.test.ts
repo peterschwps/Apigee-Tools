@@ -11,7 +11,7 @@ import {
   policyNameAt,
   RenameError,
   variableNameOffsets,
-  type PolicyRename,
+  type PlannedRename,
   type RenameWorkspace,
 } from '../src/rename';
 import { lineColumn } from '../src/xml';
@@ -75,6 +75,8 @@ function workspaceOf(
     sharedFlowDescriptors: async () => [],
     policyFiles: async () => [],
     bundleFiles: async () => bundleFiles,
+    proxyDescriptors: async () => [],
+    configurationFiles: async () => [],
   };
 }
 
@@ -84,7 +86,7 @@ async function renameAt(
   marker: string,
   newName: string,
   workspace = workspaceOf(),
-): Promise<PolicyRename> {
+): Promise<PlannedRename> {
   const xml = await workspace.read(file);
   const offset = xml.indexOf(marker);
   assert.ok(offset >= 0, `${marker} not in ${file}`);
@@ -99,7 +101,7 @@ async function renameAt(
 }
 
 /** Lists changes as `file:line group: replaced text`, relative to the root. */
-async function describe(rename: PolicyRename): Promise<string[]> {
+async function describe(rename: PlannedRename): Promise<string[]> {
   return Promise.all(
     rename.changes.map(async change => {
       const text = await readFile(change.file, 'utf8');
@@ -200,10 +202,12 @@ test('renaming a policy updates its file, references, and flow variables', async
     [...new Set(rename.changes.map(change => change.bundle))],
     ['shop', 'quota'],
   );
-  assert.deepEqual(rename.move, {
-    from: path.join(proxy, 'policies', 'VA-Key.xml'),
-    to: path.join(proxy, 'policies', 'VA-Client.xml'),
-  });
+  assert.deepEqual(rename.moves, [
+    {
+      from: path.join(proxy, 'policies', 'VA-Key.xml'),
+      to: path.join(proxy, 'policies', 'VA-Client.xml'),
+    },
+  ]);
 });
 
 test('a manifest entry renames the policy file it lists', async () => {
@@ -217,10 +221,12 @@ test('a manifest entry renames the policy file it lists', async () => {
     'shop/apiproxy/shop.xml:5 references: EV-File',
     'shop/apiproxy/proxies/default.xml:9 references: EV-Other',
   ]);
-  assert.deepEqual(rename.move, {
-    from: path.join(proxy, 'policies', 'EV-File.xml'),
-    to: path.join(proxy, 'policies', 'EV-Query.xml'),
-  });
+  assert.deepEqual(rename.moves, [
+    {
+      from: path.join(proxy, 'policies', 'EV-File.xml'),
+      to: path.join(proxy, 'policies', 'EV-Query.xml'),
+    },
+  ]);
 });
 
 test('a rename updates policies that name the renamed policy', async () => {
@@ -274,7 +280,7 @@ test('keeping the name changes nothing', async () => {
     'VA-Key',
     'VA-Key',
   );
-  assert.deepEqual(rename, { changes: [] });
+  assert.deepEqual(rename, { changes: [], moves: [] });
 });
 
 test('invalid and taken names are refused', async () => {
