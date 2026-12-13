@@ -102,7 +102,7 @@ export const signs = {
   /** Apigee is still working on it. */
   busy: { icon: 'sync', tone: 'neutral' },
   /** The dashboard is still loading it. */
-  loading: { icon: 'clock', tone: 'neutral' },
+  loading: { icon: 'loading', tone: 'neutral' },
   /** A missing value. */
   none: { icon: 'dash', tone: 'neutral' },
 } satisfies Record<string, Sign>;
@@ -190,6 +190,7 @@ export function statusIcon(status: Sign) {
   return html`<vscode-icon
     name=${status.icon}
     class="tone-${status.tone}"
+    ?spin=${status.icon === 'loading'}
   ></vscode-icon>`;
 }
 

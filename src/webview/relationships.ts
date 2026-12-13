@@ -3,7 +3,7 @@
 // the chosen node beside them.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing, svg, type TemplateResult } from 'lit';
-import { ref } from 'lit/directives/ref.js';
+import { resizable, type ColumnWidths } from './columns';
 import type {
   App,
   Attribute,
@@ -38,7 +38,7 @@ import {
   type Layout,
 } from './graph';
 
-/** The selection, filters, and attribute column width of the tab. */
+/** The selection, filters, and column widths of the tab. */
 export type RelationshipState = {
   environment: string;
   /** The chosen node, or empty. */
@@ -53,7 +53,8 @@ export type RelationshipState = {
   copiedKey?: KeyRef;
   /** The node of each column that keyboard focus enters it at. */
   roving: Partial<Record<Column, string>>;
-  attributeNameWidth?: number;
+  /** Column widths a user set, by table. */
+  columns: ColumnWidths;
 };
 
 export type RelationshipActions = {
@@ -65,7 +66,7 @@ export type RelationshipActions = {
   setQuery(query: string): void;
   findKey(key: string): void;
   copyKey(app: string, key: number): void;
-  resizeAttributes(width: number): void;
+  setColumns(columns: ColumnWidths): void;
   rove(column: Column, node: string): void;
   openDetails(row: Row): void;
 };
@@ -552,11 +553,7 @@ function details(
     }
     ${
       attributes?.length
-        ? attributesTable(
-            attributes,
-            state.attributeNameWidth ?? 40,
-            actions.resizeAttributes,
-          )
+        ? attributesTable(attributes, state.columns, actions.setColumns)
         : nothing
     }
     ${
@@ -627,64 +624,21 @@ function statusWithTooltip(sign: Sign, label: string): TemplateResult {
 
 function attributesTable(
   attributes: readonly Attribute[],
-  nameWidth: number,
-  resize: (width: number) => void,
+  columns: ColumnWidths,
+  setColumns: (columns: ColumnWidths) => void,
 ): TemplateResult {
-  const min = 20;
-  const max = 80;
-  const setWidth = (width: number) => {
-    const next = Math.min(max, Math.max(min, Math.round(width)));
-    if (next !== nameWidth) resize(next);
-  };
+  const widths = resizable('attributes', 2, columns, setColumns);
   return html`<h4 class="group-title" id="custom-attributes-title">
       Custom Attributes
     </h4>
-    <table class="custom-attributes" aria-labelledby="custom-attributes-title">
-      <colgroup>
-        <col
-          ${ref(element => {
-            (element as HTMLTableColElement | undefined)?.style.setProperty(
-              'width',
-              `${nameWidth}%`,
-            );
-          })}
-        />
-        <col />
-      </colgroup>
+    <table
+      class="custom-attributes resizable ${widths.sized ? 'sized' : ''}"
+      aria-labelledby="custom-attributes-title"
+    >
+      ${widths.colgroup}
       <thead>
         <tr>
-          <th scope="col">
-            Name
-            <span
-              class="attribute-resizer"
-              role="separator"
-              tabindex="0"
-              aria-label="Resize attribute columns"
-              aria-orientation="vertical"
-              aria-valuemin=${min}
-              aria-valuemax=${max}
-              aria-valuenow=${nameWidth}
-              aria-valuetext=${`Name column ${nameWidth}%`}
-              @pointerdown=${(event: PointerEvent) => {
-                if (!event.isPrimary || event.button !== 0) return;
-                const handle = event.currentTarget as HTMLElement;
-                handle.setPointerCapture(event.pointerId);
-              }}
-              @pointermove=${(event: PointerEvent) => {
-                const handle = event.currentTarget as HTMLElement;
-                if (!handle.hasPointerCapture(event.pointerId)) return;
-                const box = handle.closest('table')!.getBoundingClientRect();
-                if (box.width)
-                  setWidth(((event.clientX - box.left) / box.width) * 100);
-              }}
-              @keydown=${(event: KeyboardEvent) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
-                  return;
-                event.preventDefault();
-                setWidth(nameWidth + (event.key === 'ArrowLeft' ? -5 : 5));
-              }}
-            ></span>
-          </th>
+          <th scope="col">Name ${widths.handle(0, 'Name')}</th>
           <th scope="col">Value</th>
         </tr>
       </thead>

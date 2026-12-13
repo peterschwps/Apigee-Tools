@@ -1038,28 +1038,17 @@ export const styles = css`
   }
 
   .custom-attributes thead th {
-    position: relative;
     white-space: normal;
+  }
+
+  /* Until a user drags its edge, the name takes two fifths */
+  .custom-attributes:not(.sized) thead th:first-child {
+    width: 40%;
   }
 
   .custom-attributes tbody th,
   .custom-attributes tbody td {
     font-weight: 350;
-  }
-
-  .attribute-resizer {
-    position: absolute;
-    z-index: 1;
-    inset: 3px -6px 3px auto;
-    width: 12px;
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
-  }
-
-  .attribute-resizer:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
-    outline-offset: -1px;
   }
 
   .relation-list {
