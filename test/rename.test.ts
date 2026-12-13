@@ -30,6 +30,10 @@ const files: Record<string, string> = {
     '<AssignMessage name="AM-Headers">\n  <DisplayName>Set headers</DisplayName>\n  <Set>\n    <Headers>\n      <Header name="x-developer">{verifyapikey.VA-Key.developer.email}</Header>\n      <Header name="x-other">{verifyapikey.VA-Key-2.client_id}</Header>\n    </Headers>\n  </Set>\n</AssignMessage>\n',
   'shop/apiproxy/policies/EV-File.xml':
     '<ExtractVariables name="EV-Other">\n  <Source>request</Source>\n</ExtractVariables>\n',
+  'shop/apiproxy/policies/Q-Product.xml':
+    '<Quota name="Q-Product">\n  <UseQuotaConfigInAPIProduct stepName="VA-Key">\n    <DefaultConfig><Allow>10</Allow></DefaultConfig>\n  </UseQuotaConfigInAPIProduct>\n</Quota>\n',
+  'shop/apiproxy/policies/RQ-Product.xml':
+    '<ResetQuota name="RQ-Product">\n  <Quota name="Q-Product">\n    <Identifier name="_default"><Allow>1</Allow></Identifier>\n  </Quota>\n</ResetQuota>\n',
   'shop/apiproxy/proxies/default.xml':
     '<ProxyEndpoint name="default">\n  <PreFlow>\n    <Request>\n      <Step><Name>VA-Key</Name></Step>\n      <Step>\n        <Name>AM-Headers</Name>\n        <Condition>OAuthV2.VA-Key.failed != true</Condition>\n      </Step>\n      <Step><Name>EV-Other</Name></Step>\n    </Request>\n  </PreFlow>\n</ProxyEndpoint>\n',
   'shop/apiproxy/targets/default.xml':
@@ -187,6 +191,7 @@ test('renaming a policy updates its file, references, and flow variables', async
     'shop/apiproxy/shop.xml:4 references: VA-Key',
     'shop/apiproxy/proxies/default.xml:4 references: VA-Key',
     'shop/apiproxy/targets/default.xml:4 references: VA-Key',
+    'shop/apiproxy/policies/Q-Product.xml:2 references: VA-Key',
     'quota/sharedflowbundle/policies/Q-App.xml:2 otherBundles: VA-Key',
     'shop/apiproxy/policies/AM-Headers.xml:5 variables: VA-Key',
     'shop/apiproxy/proxies/default.xml:7 variables: VA-Key',
@@ -221,6 +226,18 @@ test('a manifest entry renames the policy file it lists', async () => {
       from: path.join(proxy, 'policies', 'EV-File.xml'),
       to: path.join(proxy, 'policies', 'EV-Query.xml'),
     },
+  ]);
+});
+
+test('a rename updates policies that name the renamed policy', async () => {
+  const rename = await renameAt(
+    path.join(proxy, 'policies', 'Q-Product.xml'),
+    'Q-Product',
+    'Q-Daily',
+  );
+  assert.deepEqual(await describe(rename), [
+    'shop/apiproxy/policies/Q-Product.xml:1 policy: Q-Product',
+    'shop/apiproxy/policies/RQ-Product.xml:2 references: Q-Product',
   ]);
 });
 

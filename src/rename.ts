@@ -13,7 +13,7 @@ import {
   type Workspace,
 } from './navigation';
 import type { DocumentKind } from './spec';
-import { parseXml, type XmlNode } from './xml';
+import { parseXml, type XmlAttribute, type XmlNode } from './xml';
 
 /**
  * Why a change is part of a rename: the policy itself, a manifest entry or
@@ -83,6 +83,17 @@ const variableFileExtensions = new Set([
 ]);
 
 const manifestRoots = new Set(['APIProxy', 'SharedFlowBundle']);
+
+// Policy attributes that name another policy of the bundle: the
+// authentication step of a product quota and the Quota policy to reset
+const policyReferences = [
+  { path: ['Quota', 'UseQuotaConfigInAPIProduct'], attribute: 'stepName' },
+  {
+    path: ['LLMTokenQuota', 'UseQuotaConfigInAPIProduct'],
+    attribute: 'stepName',
+  },
+  { path: ['ResetQuota', 'Quota'], attribute: 'name' },
+];
 
 /**
  * Returns the policy name at an offset that a rename can start from: the root
@@ -195,6 +206,19 @@ export async function planPolicyRename(
       for (const step of collectReferences(flow.root).steps) {
         if (step.value === oldName) {
           change(flow.file, flow.xml, step.start, step.end, 'references');
+        }
+      }
+    }
+    for (const policy of policies) {
+      for (const reference of referencedPolicies(policy.root)) {
+        if (reference.value === oldName) {
+          change(
+            policy.file,
+            policy.xml,
+            reference.valueStart!,
+            reference.valueEnd!,
+            'references',
+          );
         }
       }
     }
@@ -407,6 +431,23 @@ async function parsedXmlFiles(
     }
   }
   return parsed;
+}
+
+/** Returns the attributes of a policy that name another policy. */
+function referencedPolicies(root: XmlNode): XmlAttribute[] {
+  return policyReferences.flatMap(({ path: [rootName, child], attribute }) => {
+    if (root.name !== rootName) return [];
+    return root.children
+      .filter(node => node.name === child)
+      .flatMap(node =>
+        node.attributes.filter(
+          found =>
+            found.name === attribute &&
+            found.valueStart !== undefined &&
+            found.valueEnd !== undefined,
+        ),
+      );
+  });
 }
 
 /** Returns the `Policies/Policy` entries of a manifest root. */
