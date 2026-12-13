@@ -586,7 +586,11 @@ const tests: [string, () => Promise<void>][] = [
           value: '{"limits":{"maxItems":70}}',
         });
 
-        // Closing with a change asks; Discard drops it, Update Value writes
+        // Closing with a change asks; Discard drops it, Update Value writes.
+        // Editors left open by earlier tests would keep the entry shown
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
         const asked: string[] = [];
         const ask = vscode.window.showInformationMessage;
         const answer = (choice: string) => {
@@ -616,7 +620,7 @@ const tests: [string, () => Promise<void>][] = [
           await vscode.commands.executeCommand(
             'workbench.action.closeActiveEditor',
           );
-          await waitFor('the question', () => asked.length);
+          await waitFor('the question', () => asked.length > 0);
         };
         try {
           await closeWith('{"limits":{"maxItems":80}}', 'Discard');
