@@ -14,7 +14,9 @@ import {
   bundlePolicyNames,
   lintBundleReferences,
   lintFile,
+  manifestPolicyFixes,
 } from '../src/bundle';
+import type { TextEdit } from '../src/fixes';
 import { classifyDocument } from '../src/linter';
 import {
   fixtureBundle,
@@ -167,6 +169,118 @@ test('AX112 removes only the element when it shares its line', async () => {
   assert.equal(
     xml.slice(0, issue.remove.start) + xml.slice(issue.remove.end),
     xml.replace('<Policy>Gone</Policy>', ''),
+  );
+});
+
+const manifestFile = path.join(fixtureBundle, 'hello.xml');
+
+/** Applies the edits of a fix, which never overlap, from the end backwards. */
+function applyEdits(xml: string, edits: readonly TextEdit[]): string {
+  return [...edits]
+    .sort((a, b) => b.start - a.start)
+    .reduce(
+      (text, edit) =>
+        text.slice(0, edit.start) + edit.text + text.slice(edit.end),
+      xml,
+    );
+}
+
+/** Returns the fixes offered with the cursor on the Policies opening tag. */
+async function policiesTagFixes(
+  xml: string,
+  file = manifestFile,
+): Promise<Map<string, string>> {
+  const offset = xml.indexOf('<Policies') + 1;
+  const fixes = await manifestPolicyFixes(xml, file, offset, offset);
+  return new Map(fixes.map(fix => [fix.title, applyEdits(xml, fix.edits)]));
+}
+
+test('Sort policies alphabetically orders entries and keeps their comments', async () => {
+  const xml = [
+    '<APIProxy name="hello">',
+    '  <Policies>',
+    '    <!-- Security -->',
+    '',
+    '    <!-- apigee-tools disable=AX113 -->',
+    '    <Policy>SA-Limit</Policy> <!-- keep -->',
+    '    <Policy>RF-Fault</Policy>',
+    '    <Policy>OAS-Validate</Policy>',
+    '  </Policies>',
+    '</APIProxy>',
+  ].join('\n');
+  const fixes = await policiesTagFixes(xml);
+  assert.deepEqual([...fixes.keys()], ['Sort policies alphabetically']);
+  assert.equal(
+    fixes.get('Sort policies alphabetically'),
+    [
+      '<APIProxy name="hello">',
+      '  <Policies>',
+      '    <!-- Security -->',
+      '',
+      '    <Policy>OAS-Validate</Policy>',
+      '    <Policy>RF-Fault</Policy>',
+      '    <!-- apigee-tools disable=AX113 -->',
+      '    <Policy>SA-Limit</Policy> <!-- keep -->',
+      '  </Policies>',
+      '</APIProxy>',
+    ].join('\n'),
+  );
+});
+
+test('Sort policies alphabetically keeps entries on one line and CRLF files intact', async () => {
+  const inline =
+    '<SharedFlowBundle name="s"><Policies><Policy>SA-Shared</Policy><Policy>OAS-Shared</Policy></Policies></SharedFlowBundle>';
+  assert.equal(
+    (await policiesTagFixes(inline, sharedFlowManifest)).get(
+      'Sort policies alphabetically',
+    ),
+    inline.replace(
+      '<Policy>SA-Shared</Policy><Policy>OAS-Shared</Policy>',
+      '<Policy>OAS-Shared</Policy><Policy>SA-Shared</Policy>',
+    ),
+  );
+  const crlf =
+    '<APIProxy name="hello">\r\n  <Policies>\r\n    <Policy>SA-Limit</Policy>\r\n    <Policy>RF-Fault</Policy>\r\n    <Policy>OAS-Validate</Policy>\r\n  </Policies>\r\n</APIProxy>';
+  assert.equal(
+    (await policiesTagFixes(crlf)).get('Sort policies alphabetically'),
+    crlf.replace(
+      'SA-Limit</Policy>\r\n    <Policy>RF-Fault</Policy>\r\n    <Policy>OAS-Validate',
+      'OAS-Validate</Policy>\r\n    <Policy>RF-Fault</Policy>\r\n    <Policy>SA-Limit',
+    ),
+  );
+});
+
+test('Sort policies alphabetically is not offered for a sorted list', async () => {
+  const xml =
+    '<APIProxy name="hello">\n  <Policies>\n    <Policy>oas-Validate</Policy>\n    <Policy>RF-Fault</Policy>\n  </Policies>\n</APIProxy>';
+  assert.deepEqual(
+    [...(await policiesTagFixes(xml)).keys()],
+    ['Remove orphaned references', 'Add missing policies'],
+  );
+});
+
+test('Policies tag fixes add, remove, and sort independently', async () => {
+  const xml =
+    '<APIProxy name="hello">\n  <Policies>\n    <Policy>SA-Limit</Policy>\n    <Policy>Gone</Policy>\n    <Policy>RF-Fault</Policy>\n  </Policies>\n</APIProxy>';
+  const entries = (...names: string[]): string =>
+    xml.replace(
+      /(?<=<Policies>\n)[^]*(?=  <\/Policies>)/,
+      names.map(name => `    <Policy>${name}</Policy>\n`).join(''),
+    );
+  assert.deepEqual(Object.fromEntries(await policiesTagFixes(xml)), {
+    'Remove orphaned references': entries('SA-Limit', 'RF-Fault'),
+    'Add missing policies': entries(
+      'Gone',
+      'OAS-Validate',
+      'RF-Fault',
+      'SA-Limit',
+    ),
+    'Sort policies alphabetically': entries('Gone', 'RF-Fault', 'SA-Limit'),
+  });
+  const offset = xml.indexOf('<Policy>SA-Limit');
+  assert.deepEqual(
+    await manifestPolicyFixes(xml, manifestFile, offset, offset),
+    [],
   );
 });
 
