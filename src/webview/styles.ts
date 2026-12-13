@@ -286,6 +286,11 @@ export const styles = css`
   }
 
   /* The size of an icon, not the 28 px of VS Code Elements */
+  /* Digits of the same count make badges of the same size */
+  vscode-badge {
+    font-variant-numeric: tabular-nums;
+  }
+
   .loading vscode-progress-ring {
     width: 16px;
     height: 16px;
@@ -1577,7 +1582,7 @@ export const styles = css`
     align-items: center;
     gap: 2px;
     height: 22px;
-    margin: 4px 0 0 -4px;
+    margin: 4px 0 0;
     padding: 0 4px 0 0;
     border: 0;
     border-radius: 3px;
@@ -1588,15 +1593,6 @@ export const styles = css`
     font-weight: 600;
     text-transform: uppercase;
     cursor: pointer;
-  }
-
-  /*
-   * Tree sections reach 4 px to the left, so that their chevrons line up
-   * with the header; the tab panel shows them instead of clipping them
-   */
-  vscode-tab-panel {
-    overflow: clip;
-    overflow-clip-margin: 4px;
   }
 
   /* Faded rather than grey, which looks thinner than the other headers */
