@@ -440,7 +440,12 @@ function fileStem(file: string): string {
 }
 
 /** Converts offsets of a file's text to a place. */
-function place(file: string, xml: string, start: number, end: number): Place {
+export function place(
+  file: string,
+  xml: string,
+  start: number,
+  end: number,
+): Place {
   return { file, start: position(xml, start), end: position(xml, end) };
 }
 

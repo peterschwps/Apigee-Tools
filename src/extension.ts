@@ -8,6 +8,11 @@ import {
   manifestPolicyFixes,
   readXml,
 } from './bundle';
+import {
+  bundleNameAt,
+  planBundleRename,
+  type BundleSymbol,
+} from './bundleRename';
 import { complete, type Suggestion } from './completion';
 import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
@@ -23,6 +28,14 @@ import {
   type Place,
   type Workspace,
 } from './navigation';
+import {
+  planPolicyRename,
+  policyNameAt,
+  type PlannedRename,
+  type RenameMove,
+  type RenameGroup,
+  type RenameWorkspace,
+} from './rename';
 import {
   loadSpecifications,
   type DocumentKind,
@@ -85,6 +98,19 @@ const navigationWorkspace: Workspace = {
   sharedFlowDescriptors: () => bundleFiles('**/sharedflowbundle/*.xml'),
   policyFiles: () =>
     bundleFiles('**/{apiproxy,sharedflowbundle}/policies/*.xml'),
+};
+
+/** Reads files for renames, which also search flow variables in scripts. */
+const renameWorkspace: RenameWorkspace = {
+  ...navigationWorkspace,
+  bundleFiles: () =>
+    bundleFiles('**/{apiproxy,sharedflowbundle}/**/*.{xml,js,jsc,py,xsl,xslt}'),
+  proxyDescriptors: () => bundleFiles('**/apiproxy/*.xml'),
+  // Environments and tests of an Apigee workspace in Cloud Code
+  configurationFiles: async () => [
+    ...(await bundleFiles('**/environments/*/{deployments,flowhooks}.json')),
+    ...(await bundleFiles('**/tests/*/products.json')),
+  ],
 };
 
 /** Activates diagnostics, quick fixes, and completion for Apigee bundle XML. */
@@ -214,6 +240,7 @@ export function activate(context: vscode.ExtensionContext): void {
       xmlFiles,
       referenceProvider(specs),
     ),
+    vscode.languages.registerRenameProvider(xmlFiles, renameProvider(specs)),
     vscode.languages.registerDocumentSymbolProvider(
       xmlFiles,
       outlineProvider(specs),
@@ -363,6 +390,170 @@ function referenceProvider(
       return places.map(toLocation);
     },
   };
+}
+
+/**
+ * Renames a policy, API proxy, or shared flow with its files and the places
+ * that name it. Changes that may belong to another bundle of the same name
+ * need confirmation in the preview.
+ */
+function renameProvider(specs: readonly DocumentSpec[]): vscode.RenameProvider {
+  return {
+    prepareRename(document, position) {
+      const target = renameTarget(document, position, specs);
+      if (!target) {
+        throw new Error(
+          'Rename works on the names of policies, API proxies, and shared flows.',
+        );
+      }
+      const { symbol } = target;
+      return {
+        range: toRange(document, symbol.start, symbol.end),
+        placeholder: symbol.name,
+      };
+    },
+    async provideRenameEdits(document, position, newName) {
+      const target = renameTarget(document, position, specs);
+      if (!target) return undefined;
+      // A RenameError's message is shown in the rename field
+      const file = document.uri.fsPath;
+      if (target.type === 'policy') {
+        const rename = await planPolicyRename(
+          target.symbol,
+          file,
+          newName,
+          renameWorkspace,
+        );
+        return toWorkspaceEdit(rename, 'policy');
+      }
+      const rename = await planBundleRename(
+        target.symbol,
+        file,
+        newName,
+        renameWorkspace,
+      );
+      return toWorkspaceEdit(rename, 'bundle');
+    },
+  };
+}
+
+/** What a rename at a position renames: a policy, or a proxy or shared flow. */
+type RenameTarget =
+  | { type: 'policy'; symbol: NamedSymbol }
+  | { type: 'bundle'; symbol: BundleSymbol };
+
+function renameTarget(
+  document: vscode.TextDocument,
+  position: vscode.Position,
+  specs: readonly DocumentSpec[],
+): RenameTarget | undefined {
+  if (!applicable(document, specs)) return undefined;
+  const xml = document.getText();
+  const offset = document.offsetAt(position);
+  const kind = classifyDocument(document.uri.fsPath);
+  const policy = policyNameAt(xml, offset, kind);
+  if (policy) return { type: 'policy', symbol: policy };
+  const bundle = bundleNameAt(xml, offset, kind);
+  return bundle && { type: 'bundle', symbol: bundle };
+}
+
+/**
+ * Converts a rename to a workspace edit whose entries the preview groups by
+ * their reason; changes that need a check start unchecked there.
+ */
+function toWorkspaceEdit(
+  rename: PlannedRename,
+  moveGroup: RenameGroup,
+): vscode.WorkspaceEdit {
+  const edit = new vscode.WorkspaceEdit();
+  const groups = new Map<string, vscode.WorkspaceEditEntryMetadata>();
+  // The preview shows one group per reason and per other bundle
+  const metadata = (
+    group: RenameGroup,
+    bundle: string,
+    confirm = false,
+  ): vscode.WorkspaceEditEntryMetadata => {
+    const key = [group, confirm, group === 'otherBundles' ? bundle : ''].join();
+    const entry = groups.get(key) ?? renameMetadata(group, bundle, confirm);
+    groups.set(key, entry);
+    return entry;
+  };
+
+  // Move files and folders first and edit files at their new paths, since
+  // VS Code orders file operations first when it passes an edit between
+  // extensions
+  for (const move of rename.moves) {
+    edit.renameFile(
+      vscode.Uri.file(move.from),
+      vscode.Uri.file(move.to),
+      { overwrite: false },
+      metadata(moveGroup, ''),
+    );
+  }
+  for (const change of rename.changes) {
+    edit.replace(
+      vscode.Uri.file(movedPath(change.file, rename.moves)),
+      toLocation(change).range,
+      change.text,
+      metadata(change.group, change.bundle, change.confirm),
+    );
+  }
+  return edit;
+}
+
+/** Returns where a file ends up after the moves, which may move its folder. */
+function movedPath(file: string, moves: readonly RenameMove[]): string {
+  return moves.reduce((current, { from, to }) => {
+    if (current === from) return to;
+    return current.startsWith(from + path.sep)
+      ? to + current.slice(from.length)
+      : current;
+  }, file);
+}
+
+function renameMetadata(
+  group: RenameGroup,
+  bundle: string,
+  confirm: boolean,
+): vscode.WorkspaceEditEntryMetadata {
+  // Another proxy or shared flow of the same name may be meant
+  const unsure = {
+    description: 'Another bundle has the same name',
+    needsConfirmation: true,
+  };
+  switch (group) {
+    case 'policy':
+      return { label: 'Policy name and file', needsConfirmation: false };
+    case 'references':
+      return {
+        label: 'Manifest entries and flow steps',
+        needsConfirmation: false,
+      };
+    case 'variables':
+      return { label: 'Flow variables', needsConfirmation: false };
+    case 'otherBundles':
+      return {
+        label: `Flow variables in ${bundle}`,
+        description: 'Check whether they read this policy',
+        needsConfirmation: true,
+      };
+    case 'bundle':
+      return {
+        label: 'Name, descriptor, and folder',
+        needsConfirmation: false,
+      };
+    case 'callers':
+      return confirm
+        ? { label: 'Calls from other bundles', ...unsure }
+        : { label: 'Calls from other bundles', needsConfirmation: false };
+    case 'configuration':
+      return confirm
+        ? { label: 'Environment and test configuration', ...unsure }
+        : {
+            label: 'Environment and test configuration',
+            needsConfirmation: false,
+          };
+  }
 }
 
 /** Outlines the flows, steps, and route rules of endpoints and shared flows. */

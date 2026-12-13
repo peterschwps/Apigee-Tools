@@ -3,7 +3,7 @@
   "displayName": "Apigee Tools",
   "publisher": "peterschwps",
   "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, and a dashboard of an organization's deployments and key value maps.",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": false,
   "license": "MIT",
   "icon": "images/icon.png",
@@ -399,7 +399,7 @@
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:extension && npm run build:webview && tsx scripts/notices.ts",
-    "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --sourcemap --metafile=dist/meta-node.json --outdir=dist",
+    "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --main-fields=module,main --sourcemap --metafile=dist/meta-node.json --outdir=dist",
     "build:webview": "esbuild src/webview/main.ts src/webview/main.css node_modules/@vscode/codicons/dist/codicon.css --bundle --minify --sourcemap --format=iife --target=chrome128 --loader:.ttf=file \"--entry-names=[name]\" \"--asset-names=[name]\" --metafile=dist/meta-webview.json --outdir=dist/webview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/webview/tsconfig.json --noEmit",
     "check": "npm run format:check && npm run typecheck && npm run data:validate && npm run comparison:validate",
@@ -424,6 +424,7 @@
     "@vscode-elements/elements": "^2.5.1",
     "@vscode/codicons": "^0.0.45",
     "@xml-tools/parser": "^1.0.11",
+    "jsonc-parser": "^3.3.1",
     "lit": "^3.3.3",
     "minimatch": "^10.2.6"
   },

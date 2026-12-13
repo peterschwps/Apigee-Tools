@@ -163,8 +163,11 @@ Use the light bulb or **Ctrl+.** on a diagnostic:
 
 Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifest to update the list in one edit:
 
-- **Remove all stale policy references** removes entries whose XML file is missing from `policies/`.
-- **Add all missing policy references** adds the file names of policies that are absent from the list and sorts the full list by name. Comments directly above an entry move with that entry.
+- **Remove orphaned references** removes entries whose XML file is missing from `policies/`.
+- **Add missing policies** adds the file names of policies that are absent from the list and sorts the full list by name.
+- **Sort policies alphabetically** sorts the listed entries by name, ignoring case and comparing numbers by value, so `AM-Step2` comes before `AM-Step10`. It is offered whenever the list is out of order.
+
+When the list is sorted, a comment directly above an entry, such as an `apigee-tools disable` directive, and a comment after it on the same line move with that entry. A comment separated by a blank line stays where it is.
 
 ## Navigation
 
@@ -181,6 +184,35 @@ Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifes
 The **Outline** view and breadcrumbs show the flows of proxy endpoints, target endpoints, and shared flows: PreFlow, conditional flows with their condition, PostFlow, fault rules, the steps of each request and response by policy name, route rules, and connections.
 
 Navigation reads the other files from disk, or from the editor if they have unsaved changes. Names with templates, such as `{flow.variable}`, are not followed, and files matching `apigeeTools.exclude` or under `node_modules` or `target` are left out of the workspace search.
+
+## Renaming policies
+
+**Rename Symbol** (F2) renames a policy everywhere it is named. Start on the policy's `name` attribute, on a `Step/Name` that runs it, or on its `Policy` entry in the proxy or shared flow manifest. The rename changes:
+
+- the `name` attribute, and the `DisplayName` if it equals the old name
+- the policy file, `policies/<name>.xml`
+- the manifest entry and every step that runs the policy, including fault rules
+- the `stepName` of a Quota or LLMTokenQuota policy that takes its settings from the API product, and the `Quota` of a ResetQuota policy
+- flow variables that carry the policy's name, such as `verifyapikey.VA-Key.client_id`, `ratelimit.Q-PerApp.available.count`, or `assignmessage.AM-Headers.failed`
+
+Flow variables are found in conditions, policy XML, and JavaScript, Python, and XSL resources. Only the variable prefixes documented for the policy's type are matched, ignoring case. A policy named `content` therefore does not change `request.content`.
+
+Press **Enter** to apply the rename or **Shift+Enter** to review it in the Refactor Preview first. Policies in different bundles can read each other's variables when they run in the same proxy, for example two shared flows called from one proxy. Matching variables in other bundles of the workspace may also belong to a different policy with the same name, so the preview opens for them automatically and lists them per bundle, unchecked. Check the ones that read the renamed policy before applying.
+
+The rename is refused if the new name contains characters other than letters, digits, periods, underscores, hyphens, dollar signs, spaces, and percent signs, or if another policy or file in the bundle already uses it. Variable names that are built at runtime, such as `'verifyapikey.' + name` in JavaScript, are not found.
+
+## Renaming API proxies and shared flows
+
+**Rename Symbol** (F2) also renames an API proxy or shared flow. Start on the `name` attribute of its descriptor, such as `apiproxy/orders.xml`, on the `SharedFlowBundle` of a FlowCallout policy, or on the `APIProxy` of a `LocalTargetConnection` in a target endpoint or ServiceCallout policy. The rename changes:
+
+- the `name` attribute, and the `DisplayName` if it equals the old name
+- the descriptor file and the folder that contains `apiproxy` or `sharedflowbundle`, if they carry the old name
+- FlowCallout policies that call the shared flow, and target endpoints and ServiceCallout policies that call the proxy through a `LocalTargetConnection`, in all bundles of the workspace
+- in an Apigee workspace of Cloud Code, the entries in the `deployments.json` and `flowhooks.json` of each environment, and the proxies of the API products in `tests/*/products.json`
+
+As with policies, **Shift+Enter** opens the Refactor Preview first. If another bundle in the workspace has the same name, for example an archived copy, its references may be meant instead: the rename then has to start at the descriptor of the bundle to rename, and the preview lists the references unchecked. Names may contain only letters, digits, underscores, and hyphens, and the rename is refused if a proxy or shared flow of the new name, or a file or folder of that name, already exists.
+
+Apigee identifies proxies and shared flows by name. A renamed bundle is a new proxy or shared flow on its next deployment: the one with the old name stays deployed until you undeploy it, and analytics and the revision history stay with the old name. Conditions that compare `apiproxy.name` with a name are not changed.
 
 ## Command line
 
