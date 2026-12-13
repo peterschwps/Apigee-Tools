@@ -192,6 +192,7 @@ Navigation reads the other files from disk, or from the editor if they have unsa
 - the `name` attribute, and the `DisplayName` if it equals the old name
 - the policy file, `policies/<name>.xml`
 - the manifest entry and every step that runs the policy, including fault rules
+- the `stepName` of a Quota or LLMTokenQuota policy that takes its settings from the API product, and the `Quota` of a ResetQuota policy
 - flow variables that carry the policy's name, such as `verifyapikey.VA-Key.client_id`, `ratelimit.Q-PerApp.available.count`, or `assignmessage.AM-Headers.failed`
 
 Flow variables are found in conditions, policy XML, and JavaScript, Python, and XSL resources. Only the variable prefixes documented for the policy's type are matched, ignoring case. A policy named `content` therefore does not change `request.content`.
