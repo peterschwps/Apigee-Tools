@@ -1554,17 +1554,14 @@ export const styles = css`
 
     .kvm-maps {
       padding: 0 0 12px;
-      border-right: 0;
-      border-bottom: 1px solid var(--at-border);
     }
   }
 
-  /* The map tree: no card, a line sets it apart from the entries */
+  /* The map tree: no card and no line, the card of the entries stands apart */
   .kvm-maps {
     display: grid;
     align-content: start;
     padding-right: 12px;
-    border-right: 1px solid var(--at-border);
   }
 
   .kvm-maps-head {
