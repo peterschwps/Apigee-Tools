@@ -322,6 +322,125 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'renaming a policy updates its file, references, and flow variables',
+    async () => {
+      // A proxy whose VerifyAPIKey policy a shared flow reads through variables
+      const files: Record<string, string> = {
+        'rename/apiproxy/rename.xml':
+          '<APIProxy name="rename">\n  <Policies>\n    <Policy>AM-Headers</Policy>\n    <Policy>VA-Key</Policy>\n  </Policies>\n</APIProxy>\n',
+        'rename/apiproxy/policies/VA-Key.xml':
+          '<VerifyAPIKey name="VA-Key">\n  <APIKey ref="request.header.x-api-key"/>\n</VerifyAPIKey>\n',
+        'rename/apiproxy/policies/AM-Headers.xml':
+          '<AssignMessage name="AM-Headers">\n  <DisplayName>AM-Headers</DisplayName>\n  <AssignVariable>\n    <Name>developer</Name>\n    <Ref>verifyapikey.VA-Key.developer.email</Ref>\n  </AssignVariable>\n</AssignMessage>\n',
+        'rename/apiproxy/proxies/default.xml':
+          '<ProxyEndpoint name="default">\n  <PreFlow>\n    <Request>\n      <Step><Name>VA-Key</Name></Step>\n      <Step>\n        <Name>AM-Headers</Name>\n        <Condition>assignmessage.AM-Headers.failed != true</Condition>\n      </Step>\n    </Request>\n  </PreFlow>\n</ProxyEndpoint>\n',
+        'rename-quota/sharedflowbundle/policies/Q-App.xml':
+          '<Quota name="Q-App">\n  <Allow countRef="verifyapikey.VA-Key.apiproduct.developer.quota.limit"/>\n</Quota>\n',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        await vscode.workspace.fs.writeFile(
+          workspaceFile(...file.split('/')),
+          Buffer.from(text),
+        );
+      }
+      try {
+        const proxy = await open(
+          'rename',
+          'apiproxy',
+          'proxies',
+          'default.xml',
+        );
+        const at = (marker: string) =>
+          proxy.positionAt(proxy.getText().indexOf(marker) + 1);
+
+        // Only policy names can be renamed
+        const prepared = await vscode.commands.executeCommand<{
+          range: vscode.Range;
+          placeholder: string;
+        }>('vscode.prepareRename', proxy.uri, at('VA-Key</Name>'));
+        assert.equal(prepared.placeholder, 'VA-Key');
+        await assert.rejects(
+          Promise.resolve(
+            vscode.commands.executeCommand(
+              'vscode.prepareRename',
+              proxy.uri,
+              at('PreFlow'),
+            ),
+          ),
+        );
+
+        // Variables of the shared flow are part of the edit, for the preview
+        const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          'vscode.executeDocumentRenameProvider',
+          proxy.uri,
+          at('VA-Key</Name>'),
+          'VA-Client',
+        );
+        const changed = edit
+          .entries()
+          .map(([uri, edits]) =>
+            [
+              vscode.workspace.asRelativePath(uri),
+              edits.map(item => item.newText).join(','),
+            ].join(' '),
+          )
+          .sort();
+        assert.deepEqual(changed, [
+          'rename-quota/sharedflowbundle/policies/Q-App.xml VA-Client',
+          'rename/apiproxy/policies/AM-Headers.xml VA-Client',
+          'rename/apiproxy/policies/VA-Client.xml VA-Client',
+          'rename/apiproxy/proxies/default.xml VA-Client',
+          'rename/apiproxy/rename.xml VA-Client',
+        ]);
+
+        // A rename within the bundle applies without a preview
+        const local =
+          await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+            'vscode.executeDocumentRenameProvider',
+            proxy.uri,
+            at('AM-Headers</Name>'),
+            'AM-Developer',
+          );
+        assert.ok(await vscode.workspace.applyEdit(local));
+        const renamed = workspaceFile(
+          'rename',
+          'apiproxy',
+          'policies',
+          'AM-Developer.xml',
+        );
+        const policy = (
+          await vscode.workspace.openTextDocument(renamed)
+        ).getText();
+        assert.match(policy, /<AssignMessage name="AM-Developer">/);
+        assert.match(policy, /<DisplayName>AM-Developer<\/DisplayName>/);
+        assert.match(proxy.getText(), /<Name>AM-Developer<\/Name>/);
+        assert.match(proxy.getText(), /assignmessage\.AM-Developer\.failed/);
+        const manifest = await vscode.workspace.openTextDocument(
+          workspaceFile('rename', 'apiproxy', 'rename.xml'),
+        );
+        assert.match(manifest.getText(), /<Policy>AM-Developer<\/Policy>/);
+        await assert.rejects(
+          Promise.resolve(
+            vscode.workspace.fs.stat(
+              workspaceFile('rename', 'apiproxy', 'policies', 'AM-Headers.xml'),
+            ),
+          ),
+        );
+      } finally {
+        // Saving first keeps closing the edited documents free of prompts
+        await vscode.workspace.saveAll(false);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
+        for (const folder of ['rename', 'rename-quota']) {
+          await vscode.workspace.fs.delete(workspaceFile(folder), {
+            recursive: true,
+          });
+        }
+      }
+    },
+  ],
+  [
     'activation runs no gcloud command',
     async () => {
       assert.deepEqual(gcloudCalls(), []);
