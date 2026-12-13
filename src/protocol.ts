@@ -187,7 +187,7 @@ export type Snapshot = {
 /** An API key by its app and its position among the app's keys. */
 export type KeyRef = { app: string; key: number };
 
-/** An entry of a key value map, as the Key Value Maps tab lists it. */
+/** An entry of a key value map, as the KVMs tab lists it. */
 export type KvmEntry = {
   name: string;
   format: ValueFormat;
@@ -199,7 +199,7 @@ export type KvmEntry = {
   facts: string[];
 };
 
-/** A key value map of the Key Value Maps tab. */
+/** A key value map of the KVMs tab. */
 export type KvmMap = {
   /** Scope and name, such as `environment/eval/settings`. */
   id: string;
@@ -245,7 +245,7 @@ export type KvmComparison = {
   note?: string;
 };
 
-/** What the Key Value Maps tab shows: the maps of an environment. */
+/** What the KVMs tab shows: the maps of an environment. */
 export type KvmState = {
   organization: string;
   /** The environment whose maps show beside those of the organization. */
@@ -444,7 +444,7 @@ export type WebviewMessage =
   | { type: 'signIn' }
   | { type: 'settings' }
   | { type: 'trust' }
-  // The Key Value Maps tab: the maps of an environment, those of API proxies,
+  // The KVMs tab: the maps of an environment, those of API proxies,
   // and the entries of one map, which also come first when it is chosen
   | {
       type: 'kvm';

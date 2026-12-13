@@ -1672,7 +1672,7 @@ export const styles = css`
     border-radius: 50%;
   }
 
-  /* Key Value Maps: the maps on the left, the chosen one on the right */
+  /* KVMs: the maps on the left, the chosen one on the right */
   .kvm {
     grid-template-columns: 240px minmax(0, 1fr);
     align-items: start;

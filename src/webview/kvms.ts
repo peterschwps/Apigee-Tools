@@ -1,4 +1,4 @@
-// The Key Value Maps tab: the maps of the chosen environment, of the
+// The KVMs tab: the maps of the chosen environment, of the
 // organization, and of API proxies on the left, the entries of one map on
 // the right. Entries open in editors beside the dashboard.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';

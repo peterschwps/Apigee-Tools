@@ -255,7 +255,7 @@ A dashed line in the warning color leads from an app to an API product that its 
 
 ### Key value maps
 
-**Key Value Maps** lists the maps of the environment chosen at the top, of the organization, and of API proxies in a tree whose sections collapse; the maps of API proxies come last, as they take a request per proxy. A lock marks maps that mask their values. The chosen map lists its entries with an icon for the format of each value and the value on one line. Filter them by name or value in the search field, and by format with the filter icon at its end.
+**KVMs** lists the key value maps of the environment chosen at the top, of the organization, and of API proxies in a tree whose sections collapse; the maps of API proxies come last, as they take a request per proxy. A lock marks maps that mask their values. The chosen map lists its entries with an icon for the format of each value and the value on one line. Filter them by name or value in the search field, and by format with the filter icon at its end.
 
 The format is recognized from the value: JSON, a key set (JWKS), XML, a certificate, a public or private key, other PEM blocks, a JWT, a URL, a comma-separated list, a number, a boolean, or text. A warning marks invalid JSON, a PEM block with broken line breaks, and a certificate that expires within 30 days; an error marks an expired certificate. Hovering over the format icon names it and adds details, such as the number of list items or a certificate's subject and end date.
 
@@ -302,7 +302,7 @@ Data loads when you open the dashboard, also when VS Code restores it after a re
 
 The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads each revision once per session. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
 
-The Key Value Maps tab reads the maps of the chosen environment, of the organization, and of every API proxy when it opens, and the entries of each map; the maps of API proxies take a request per proxy, so they come last. The values that a comparison reads stay in the memory of the extension. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
+The KVMs tab reads the key value maps of the chosen environment, of the organization, and of every API proxy when it opens, and the entries of each map; the maps of API proxies take a request per proxy, so they come last. The values that a comparison reads stay in the memory of the extension. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
 
 In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
 

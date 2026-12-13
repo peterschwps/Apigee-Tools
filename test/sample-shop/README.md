@@ -76,7 +76,7 @@ The flow view should show:
 - `reviews`: offline and signed out, the flow of the workspace with the missing policy `JS-MaskProfanity`.
 - `cart`: the two conditional flows named `addItem` as cases 2 and 3.
 
-The Key Value Maps tab should show:
+The KVMs tab should show:
 
 - In eval, `shop-settings` holds a value of every format: JSON, a JWKS, XML, certificates and a public key, a URL, a list, a number, and flags. `checkout.legacy-config` is invalid JSON, `partner.ca` a certificate whose line breaks were lost, which Repair PEM fixes, and `legacy.cert` a certificate that expired a day after it was made.
 - `payments-vault` masks its values: its entries show dots and cannot be opened; **Replace Value** in the context menu replaces one.

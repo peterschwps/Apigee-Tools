@@ -1,4 +1,4 @@
-// The Key Value Maps tab: the maps of an environment, of the organization,
+// The KVMs tab: the maps of an environment, of the organization,
 // and of API proxies, with their entries; maps and entries change only on
 // the user's request.
 import { readdir, readFile } from 'node:fs/promises';
@@ -37,7 +37,7 @@ import {
   type WebviewMessage,
 } from './protocol';
 
-/** The messages of the Key Value Maps tab. */
+/** The messages of the KVMs tab. */
 export type KvmMessage = Extract<WebviewMessage, { type: `kvm${string}` }>;
 
 /** What the tab needs from the dashboard. */

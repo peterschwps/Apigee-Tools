@@ -488,7 +488,7 @@ class ApigeeDashboard extends LitElement {
       this.relationshipsRequested = true;
       send({ type: 'relationships' });
     }
-    // The Key Value Maps tab loads the maps of each environment it shows
+    // The KVMs tab loads the maps of each environment it shows
     const organization = this.snapshot?.organization;
     if (
       this.view.tab === kvmIndex &&
@@ -737,7 +737,7 @@ class ApigeeDashboard extends LitElement {
           <span class="tab-label">Relationships</span>
         </vscode-tab-header>
         <vscode-tab-header slot="header">
-          <span class="tab-label">Key Value Maps</span>
+          <span class="tab-label">KVMs</span>
         </vscode-tab-header>
         <vscode-tab-panel>${overview(snapshot, this.actions)}</vscode-tab-panel>
         <vscode-tab-panel>${this.deploymentsTab(snapshot)}</vscode-tab-panel>
