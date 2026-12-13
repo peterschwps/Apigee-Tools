@@ -233,7 +233,7 @@ function section(
 ) {
   if (loading) {
     return html`<div class="kvm-section empty loading" role="status">
-      <vscode-progress-ring></vscode-progress-ring>${title}
+      <vscode-icon name="loading" spin size="12"></vscode-icon>${title}
       <span class="sr-only">Loading</span>
     </div>`;
   }

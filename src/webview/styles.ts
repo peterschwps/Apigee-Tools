@@ -291,12 +291,6 @@ export const styles = css`
     height: 16px;
   }
 
-  .kvm-section.loading vscode-progress-ring {
-    width: 12px;
-    height: 12px;
-    margin: 0 3px 0 1px;
-  }
-
   /* Notices: a colored edge and icon, theme-colored text */
   .notice {
     display: grid;
@@ -1594,6 +1588,15 @@ export const styles = css`
     font-weight: 600;
     text-transform: uppercase;
     cursor: pointer;
+  }
+
+  /*
+   * The tab panel clips the 4 px that sections reach to the left, which a
+   * chevron leaves empty; the loading icon stays inside, and its text where
+   * the others start.
+   */
+  .kvm-section.loading vscode-icon {
+    margin: 0 -2px 0 4px;
   }
 
   /* Faded rather than grey, which looks thinner than the other headers */
