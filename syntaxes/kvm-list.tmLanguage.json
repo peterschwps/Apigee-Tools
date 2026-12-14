@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Key Value Map List",
+  "scopeName": "source.apigee-kvm-list",
+  "patterns": [
+    {
+      "comment": "Six items at a time, each in its own color, the commas between them plain",
+      "match": "([^,]*)(,)?([^,]*)(,)?([^,]*)(,)?([^,]*)(,)?([^,]*)(,)?([^,]*)(,)?",
+      "captures": {
+        "1": { "name": "variable.other.item-1.apigee-kvm-list" },
+        "2": { "name": "punctuation.separator.apigee-kvm-list" },
+        "3": { "name": "keyword.control.item-2.apigee-kvm-list" },
+        "4": { "name": "punctuation.separator.apigee-kvm-list" },
+        "5": { "name": "string.unquoted.item-3.apigee-kvm-list" },
+        "6": { "name": "punctuation.separator.apigee-kvm-list" },
+        "7": { "name": "constant.numeric.item-4.apigee-kvm-list" },
+        "8": { "name": "punctuation.separator.apigee-kvm-list" },
+        "9": { "name": "entity.name.function.item-5.apigee-kvm-list" },
+        "10": { "name": "punctuation.separator.apigee-kvm-list" },
+        "11": { "name": "entity.name.type.item-6.apigee-kvm-list" },
+        "12": { "name": "punctuation.separator.apigee-kvm-list" }
+      }
+    }
+  ]
+}

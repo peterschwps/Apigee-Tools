@@ -75,12 +75,11 @@ test('unzip rejects data that is not a zip archive', () => {
   assert.throws(() => unzip(Buffer.from('<APIProxy/>')), /not a zip archive/);
 });
 
-test('a local bundle is read with the keys of the archive', async () => {
+test('a local bundle has the keys of its archive, and an unchanged one does not differ', async () => {
+  const archive = await revision();
   const local = await readBundle(bundle, 'apis');
-  assert.deepEqual(
-    [...local.keys()].sort(),
-    [...(await revision()).keys()].sort(),
-  );
+  assert.deepEqual([...local.keys()].sort(), [...archive.keys()].sort());
+  assert.equal(differs(fingerprints(archive), fingerprints(local)), false);
 });
 
 test('a local bundle past 64 MiB is not read', async () => {
@@ -91,12 +90,6 @@ test('a local bundle past 64 MiB is not read', async () => {
     await truncate(large, 65 * 1024 * 1024);
   });
   await assert.rejects(readBundle(directory, 'apis'), /more than 64 MiB/);
-});
-
-test('the deployed revision of an unchanged bundle does not differ', async () => {
-  const remote = fingerprints(await revision());
-  const local = fingerprints(await readBundle(bundle, 'apis'));
-  assert.equal(differs(remote, local), false);
 });
 
 test('formatting, line endings, and the descriptor do not count as changes', async () => {

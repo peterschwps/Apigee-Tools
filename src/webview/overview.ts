@@ -84,11 +84,7 @@ function problemsCard(
               </ul>
             `
           : html`<p class="muted" role="status">
-              ${
-                loading
-                  ? 'Checking the deployments…'
-                  : 'No failed deployments or warnings.'
-              }
+              ${loading ? 'Checking deployments…' : 'No problems.'}
             </p>`
       }
     </section>

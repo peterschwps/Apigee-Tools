@@ -194,7 +194,7 @@ export function registerFlowPanel(
     }
     if (!bundles.length) {
       void vscode.window.showInformationMessage(
-        'Open a folder with an API proxy or shared flow bundle to show its flow.',
+        'No bundles in the workspace. Open a folder with an API proxy or shared flow.',
       );
       return;
     }
@@ -418,7 +418,7 @@ export function registerFlowPanel(
     environment: string,
   ): Promise<{ built: Built; note?: Note }> {
     if (!vscode.workspace.isTrusted) {
-      throw new Error('Trust this workspace to view deployed flows.');
+      throw new Error('The workspace is not trusted.');
     }
     const scope = known;
     const row = rowOf(current);
@@ -840,7 +840,7 @@ export function registerFlowPanel(
       });
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Opening ${place.file} failed: ${messageOf(error)}`,
+        `Could not open ${place.file}: ${messageOf(error)}`,
       );
     }
   }

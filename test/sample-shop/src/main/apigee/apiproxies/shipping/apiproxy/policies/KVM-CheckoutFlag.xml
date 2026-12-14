@@ -10,4 +10,9 @@
             <Parameter>feature.new-checkout</Parameter>
         </Key>
     </Get>
+    <Get assignTo="shipping.carrier">
+        <Key>
+            <Parameter>shipping.carrier</Parameter>
+        </Key>
+    </Get>
 </KeyValueMapOperations>
