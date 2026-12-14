@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, a [JavaScript linter](javascript.md) for the Rhino engine of Apigee X, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, a [JavaScript linter with completions](javascript.md) for the Rhino engine of Apigee X, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 

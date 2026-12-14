@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion, quick fixes, and navigation between policies, flows, and shared flows in the editor. It also lints the JavaScript of the bundles for Rhino 1.7.13, the engine that runs JavaScript policies in Apigee X. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
+Apigee Tools checks Apigee X proxy and shared flow XML against Google's Apigee documentation in VS Code and the terminal, with completion, quick fixes, and navigation between policies, flows, and shared flows in the editor. It also lints and completes the JavaScript of the bundles for Rhino 1.7.13, the engine that runs JavaScript policies in Apigee X. A read-only dashboard shows what is deployed in your Apigee organization and where it differs from your local bundles.
 
 **Alpha:** validation is based on reviewed Google documentation and is intentionally incomplete where the documentation is ambiguous. A clean result does not prove that Apigee will deploy or correctly execute a proxy.
 
@@ -28,14 +28,14 @@ The dashboard needs the [Google Cloud CLI](https://cloud.google.com/sdk/docs/ins
 
 ## JavaScript
 
-Scripts in `resources/jsc` are checked with ESLint and rules for Rhino 1.7.13 in the `languageVersion` of the policies that run them: syntax that fails the deployment, such as `let` without `VERSION_1_7` or a class, template literals that Rhino keeps as text, `const` in loops, objects that Apigee lacks, such as `Map` or `console`, and mistakes with Apigee's objects, such as comparing `properties.x` with `===`. Quick fixes rewrite the code or set the `languageVersion` of the policy. See the [JavaScript guide](docs/javascript.md).
+Scripts in `resources/jsc` are checked with ESLint and rules for Rhino 1.7.13 in the `languageVersion` of the policies that run them: syntax that fails the deployment, such as `let` without `VERSION_1_7` or a class, template literals that Rhino keeps as text, `const` in loops, objects that Apigee lacks, such as `Map` or `console`, and mistakes with Apigee's objects, such as comparing `properties.x` with `===`. Quick fixes rewrite the code or set the `languageVersion` of the policy. Completions offer Apigee's objects, the flow variables of the docs and the bundle in `context.getVariable('…')`, and the policy's `properties`. See the [JavaScript guide](docs/javascript.md).
 
 ## Settings
 
 - `apigeeTools.enabled`: enable or disable diagnostics and completion.
 - `apigeeTools.exclude`: ignore matching file paths, also as bundles in the dashboard.
 - `apigeeTools.ignore`: suppress selected diagnostic IDs, such as `AX110` or `no-unused-vars`.
-- `apigeeTools.javascript.enabled`: enable or disable the JavaScript linter.
+- `apigeeTools.javascript.enabled`: enable or disable the JavaScript linter and completions.
 - `apigeeTools.javascript.rules`: optional ESLint rule settings that change the rules, which are all on without it, such as `{ "no-unused-vars": "off" }`.
 - `apigeeTools.gcloudPath`: path to `gcloud` for the dashboard, if it is not on the `PATH`.
 - `apigeeTools.gcloudConfiguration`: a named GCloud configuration for the dashboard instead of the active one.

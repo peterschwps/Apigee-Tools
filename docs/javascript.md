@@ -1,6 +1,6 @@
 # JavaScript
 
-Apigee X runs the scripts of JavaScript policies on Rhino 1.7.13, an engine with only part of ES2015 and none of the later language. Apigee Tools lints the files in `resources/jsc` of proxy and shared flow bundles for this engine, in VS Code and on the [command line](index.md#command-line). It reads the JavaScript policies of the bundle to find the `languageVersion` each script runs with and the libraries that `IncludeURL` loads before it.
+Apigee X runs the scripts of JavaScript policies on Rhino 1.7.13, an engine with only part of ES2015 and none of the later language. Apigee Tools lints the files in `resources/jsc` of proxy and shared flow bundles for this engine, in VS Code and on the [command line](index.md#command-line). It reads the JavaScript policies of the bundle to find the `languageVersion` each script runs with and the libraries that `IncludeURL` loads before it. In VS Code, it also [completes](#completions) Apigee's objects, flow variables, and policy properties.
 
 The checks are based on tests of every `languageVersion` in Rhino 1.7.13 and in JavaScript policies of an Apigee X organization; `scripts/rhino-matrix.ts` repeats the Rhino tests. Apigee differs from the plain engine in three ways: the ES2015 objects `Map`, `Set`, `Symbol`, `WeakMap`, `WeakSet`, typed arrays, and `Object.setPrototypeOf` are missing even with `VERSION_ES6`, generator functions fail the policy at runtime with `VERSION_ES6`, and E4X's `XML` object exists in every version.
 
@@ -92,12 +92,26 @@ Scripts with E4X XML literals such as `<a/>` or `for each…in` loops run in Rhi
 }
 ```
 
-All rules above are on without settings. `apigeeTools.javascript.rules` changes them with ESLint rule settings: it turns rules off, changes their severity, or turns on further ESLint rules. A severity alone keeps a rule's default options. If ESLint rejects the settings, the defaults apply and the script shows an `invalid-settings` warning. `apigeeTools.enabled`, `apigeeTools.exclude`, and `apigeeTools.ignore` apply to scripts as to XML. To suppress a finding at one location, use the quick fix or add `// eslint-disable-next-line apigee/rhino-template` on the line before it.
+All rules above are on without settings. `apigeeTools.javascript.rules` changes them with ESLint rule settings: it turns rules off, changes their severity, or turns on further ESLint rules. A severity alone keeps a rule's default options. If ESLint rejects the settings, the defaults apply and the script shows an `invalid-settings` warning. `apigeeTools.enabled`, `apigeeTools.exclude`, and `apigeeTools.ignore` apply to scripts as to XML. Turning off `apigeeTools.enabled` or `apigeeTools.javascript.enabled` also turns off the completions. To suppress a finding at one location, use the quick fix or add `// eslint-disable-next-line apigee/rhino-template` on the line before it.
 
 ## Quick fixes
 
 Besides the fixes of the rules above, every finding offers **Disable … for this line**, which inserts an `eslint-disable-next-line` comment or extends one on the line above. **Set languageVersion to …** edits the policies that run the script; it changes the version for all of their scripts.
 
+## Completions
+
+In VS Code, scripts in `resources/jsc` get completions, hovers, signature help, and Go to Definition through a plugin of VS Code's JavaScript language service:
+
+- Apigee's objects `context`, `request`, `response`, `httpClient`, `crypto`, `properties`, `print`, and `new Request()`, also through variables, as in `var exchange = httpClient.get(url); exchange.`.
+- Flow variables in `context.getVariable('…')`, `setVariable()`, and `removeVariable()`: the documented variables, the variables of the bundle's policies, such as `verifyapikey.VA-Key.client_id`, and the variables that AssignMessage, ExtractVariables, KeyValueMapOperations, LookupCache, ServiceCallout, and the bundle's scripts set. Go to Definition opens the policy or script that sets a variable. `setVariable()` leaves out variables that Apigee does not let scripts change. Variables with a placeholder, such as `request.header.{header_name}`, are offered up to the placeholder.
+- `properties.` offers the `<Property>` names of the policies that run the script; Go to Definition opens the policy.
+- Functions of the `IncludeURL` libraries of these policies, with Go to Definition into the library.
+- ES5 and the later built-ins that Rhino has in every `languageVersion`, such as `Array.prototype.find` and `String.prototype.padStart`.
+
+Globals that Apigee lacks, such as `console`, `Map`, and `Promise`, and keywords such as `class` and `async` are not offered; `let` only when all policies that run the script use `VERSION_1_7` or later. Names that Apigee or Rhino provide cannot be renamed. The descriptions of flow variables paraphrase Google's Apigee documentation, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and link to it.
+
+The plugin works with the TypeScript version that VS Code ships and with workspace versions up to TypeScript 6. The TypeScript 7 language server, which `js/ts.experimental.useTsgo` turns on, loads no plugins, so it offers no Apigee completions.
+
 ## Limits
 
-The policies, libraries, and versions come from the saved files of the bundle, or the editor for files with unsaved changes. Scripts that a policy loads from environment or organization resources, and `jsc://` URLs built at runtime, are not resolved. Variables shared through `context.session` or flow variables are not tracked.
+The policies, libraries, and versions come from the saved files of the bundle, or the editor for files with unsaved changes. Completions read the policies from saved files only and notice changes to them within two seconds. Scripts that a policy loads from environment or organization resources, and `jsc://` URLs built at runtime, are not resolved. Variables shared through `context.session` or flow variables are not tracked.
