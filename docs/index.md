@@ -133,11 +133,12 @@ Use VS Code settings or a workspace settings file:
 {
   "apigeeTools.enabled": true,
   "apigeeTools.exclude": ["**/generated/**"],
-  "apigeeTools.ignore": []
+  "apigeeTools.ignore": [],
+  "apigeeTools.conditionLineWidth": 80
 }
 ```
 
-Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation. The settings of the JavaScript linter are described in [JavaScript](javascript.md#settings).
+Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation. `conditionLineWidth` is the column up to which [Format condition](#formatting-conditions) keeps a condition on one line; it is at least 40. The settings of the JavaScript linter are described in [JavaScript](javascript.md#settings).
 
 ## Inline suppression
 
@@ -170,6 +171,38 @@ Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifes
 - **Sort policies alphabetically** sorts the listed entries by name, ignoring case and comparing numbers by value, so `AM-Step2` comes before `AM-Step10`. It is offered whenever the list is out of order.
 
 When the list is sorted, a comment directly above an entry, such as an `apigee-tools disable` directive, and a comment after it on the same line move with that entry. A comment separated by a blank line stays where it is.
+
+## Formatting conditions
+
+Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditions selected, the action formats all of them. A condition that fits within 80 columns, counted from the start of its line, stays on one line or joins one; `apigeeTools.conditionLineWidth` sets another width. A longer one breaks over lines:
+
+```xml
+<Condition>
+    (proxy.pathsuffix MatchesPath "/orders/{id}")
+    and (
+        request.verb = "PUT"
+        or request.verb = "PATCH"
+        or request.verb = "DELETE"
+    )
+    and request.header.content-type =| "application/json"
+</Condition>
+```
+
+- Each operand of a long `and` or `or` chain starts its own line, after its operator, so the operators line up at the left.
+- A parenthesized group that does not fit opens: `(` ends its line, the content moves one level in, and `)` gets its own line.
+- A single comparison stays whole, also in parentheses or after `!` or `not`, even if it is wider than the line width: breaking it would not make it narrower.
+- Apigee evaluates `and` before `or`. An `and` chain within an `or` chain is indented, so the grouping that Apigee applies shows even without parentheses:
+
+  ```xml
+  <Condition>
+      (found_api_id = null)
+      or (found_api_id = "")
+          and (found_version_id = null)
+      or (found_version_id = "")
+  </Condition>
+  ```
+
+Formatting changes only spaces and line breaks between the parts of a condition. Parentheses, strings, and the spelling of operators, such as `and`, `AND`, `&amp;&amp;`, `&#38;&#38;`, or `&gt;=`, stay as they are; within a comparison, repeated spaces become one, and parts without space between them, such as `request.verb="GET"`, stay together. As in Apigee, a string ends at the next quote, even after a backslash. Indentation follows the editor's settings for the file. Conditions with comments, CDATA, quotes written as entities, or a syntax error, and files with XML errors, are not offered. Apigee accepts conditions over several lines; the outline and the flow view show them on one line.
 
 ## Navigation
 
