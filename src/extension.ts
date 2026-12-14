@@ -42,6 +42,7 @@ import {
   type DocumentSpec,
 } from './spec';
 import { parseXml, rootElementName } from './xml';
+import { pluginName, type PluginSettings } from './typescriptPlugin';
 
 /** Lint results of one document version, kept for its quick fixes. */
 type Published = { version: number; issues: LintIssue[] };
@@ -123,6 +124,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const published = new Map<string, Published>();
   const publishedScripts = new Map<string, PublishedScript>();
   context.subscriptions.push(diagnostics, log);
+  void configureTypeScriptPlugin(log);
 
   function clear(uri: vscode.Uri): void {
     diagnostics.delete(uri);
@@ -270,6 +272,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration(setting)) return;
+      void configureTypeScriptPlugin(log);
       for (const document of vscode.workspace.textDocuments) {
         schedule(document, 0);
       }
@@ -928,4 +931,36 @@ function toRange(
   end: number,
 ): vscode.Range {
   return new vscode.Range(document.positionAt(start), document.positionAt(end));
+}
+
+/** The part of the TypeScript extension's API that configures plugins. */
+type TypeScriptApi = {
+  getAPI(
+    version: 0,
+  ): { configurePlugin(pluginId: string, settings: unknown): void } | undefined;
+};
+
+/**
+ * Sends the settings to the TypeScript server plugin, which completes
+ * Apigee's object model in scripts unless the settings turn it off.
+ */
+async function configureTypeScriptPlugin(
+  log: vscode.LogOutputChannel,
+): Promise<void> {
+  const typescript = vscode.extensions.getExtension<TypeScriptApi>(
+    'vscode.typescript-language-features',
+  );
+  if (!typescript) return;
+  const config = vscode.workspace.getConfiguration(setting);
+  const settings: PluginSettings = {
+    enabled:
+      config.get<boolean>('enabled', true) &&
+      config.get<boolean>('javascript.enabled', true),
+  };
+  try {
+    const api = (await typescript.activate())?.getAPI(0);
+    api?.configurePlugin(pluginName, settings);
+  } catch (error) {
+    log.error('Configuring the TypeScript plugin failed:', error);
+  }
 }

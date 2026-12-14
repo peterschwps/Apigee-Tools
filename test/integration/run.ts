@@ -18,6 +18,10 @@ const workspaceFiles: Record<string, string> = {
     '<Javascript name="JS-Total" timeLimit="200">\n  <ResourceURL>jsc://total.js</ResourceURL>\n</Javascript>\n',
   'script/apiproxy/resources/jsc/total.js':
     'let total = 1;\nprint(`total ${total}`);\n',
+  'script/apiproxy/policies/JS-Complete.xml':
+    '<Javascript name="JS-Complete">\n  <Properties>\n    <Property name="limit">5</Property>\n  </Properties>\n  <ResourceURL>jsc://complete.js</ResourceURL>\n</Javascript>\n',
+  'script/apiproxy/resources/jsc/complete.js':
+    "context.getVariable('request.verb');\nprint(properties.limit);\n",
   'apiproxy/proxies/default.xml':
     '<ProxyEndpoint name="default">\n  <PreFlow>\n    <Request>\n      <Step>\n        <Name></Name>\n      </Step>\n    </Request>\n  </PreFlow>\n</ProxyEndpoint>\n',
 };

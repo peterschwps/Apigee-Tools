@@ -176,6 +176,54 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'completes the object model, flow variables, and properties in scripts',
+    async () => {
+      const document = await open(
+        'script',
+        'apiproxy',
+        'resources',
+        'jsc',
+        'complete.js',
+      );
+      const labels = async (line: number, character: number) => {
+        const list =
+          await vscode.commands.executeCommand<vscode.CompletionList>(
+            'vscode.executeCompletionItemProvider',
+            document.uri,
+            new vscode.Position(line, character),
+          );
+        return list.items.map(item =>
+          typeof item.label === 'string' ? item.label : item.label.label,
+        );
+      };
+      // tsserver starts with the first script and loads the plugin
+      const deadline = Date.now() + 60_000;
+      let members = await labels(0, 8);
+      while (!members.includes('getVariable')) {
+        if (Date.now() > deadline) {
+          throw new Error(
+            `Timed out waiting for the context members: ${members.slice(0, 20).join(', ')}`,
+          );
+        }
+        await new Promise(resolve => setTimeout(resolve, 500));
+        members = await labels(0, 8);
+      }
+      assert.ok(members.includes('proxyRequest'));
+
+      const variables = await labels(0, 21);
+      assert.ok(variables.includes('request.verb'));
+      assert.ok(
+        variables.includes('apigee.metrics.policy.JS-Complete.timeTaken'),
+      );
+      assert.ok((await labels(1, 17)).includes('limit'));
+
+      const globals = await labels(2, 0);
+      assert.ok(globals.includes('httpClient'));
+      assert.ok(!globals.includes('console'));
+      assert.ok(!globals.includes('Promise'));
+    },
+  ],
+  [
     'lints a script with its policy languageVersion and fixes it',
     async () => {
       const document = await open(

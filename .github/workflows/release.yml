@@ -44,7 +44,7 @@ jobs:
       - name: Package the extension and the CLI
         run: |
           mkdir -p release
-          npx vsce package --no-dependencies --out "release/apigee-tools-${{ steps.version.outputs.version }}.vsix"
+          npx vsce package --out "release/apigee-tools-${{ steps.version.outputs.version }}.vsix"
           npm run package:npm
           npm pack ./.cache/npm-package --pack-destination release
       # Validate the exact publish command before approval; npm reads paths without ./ as GitHub repositories.

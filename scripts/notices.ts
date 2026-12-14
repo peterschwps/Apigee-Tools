@@ -5,6 +5,7 @@ const root = path.resolve(__dirname, '..');
 const metafiles = [
   'dist/meta-node.json',
   'dist/meta-eslint.json',
+  'dist/meta-typescript.json',
   'dist/meta-webview.json',
 ];
 const licenseFile = /^(?:licen[cs]e|notice)/i;

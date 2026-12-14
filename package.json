@@ -85,7 +85,7 @@
         "apigeeTools.javascript.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Lint JavaScript resources in `resources/jsc` for Rhino 1.7.13, the JavaScript engine of Apigee X, with the `languageVersion` of the policies that run them."
+          "markdownDescription": "Lint JavaScript resources in `resources/jsc` for Rhino 1.7.13, the JavaScript engine of Apigee X, with the `languageVersion` of the policies that run them, and complete Apigee's object model, flow variables, and policy properties in them."
         },
         "apigeeTools.javascript.rules": {
           "type": "object",
@@ -124,6 +124,12 @@
         }
       }
     },
+    "typescriptServerPlugins": [
+      {
+        "name": "apigee-tools-typescript-plugin",
+        "enableForWorkspaceTypeScriptVersions": true
+      }
+    ],
     "commands": [
       {
         "command": "apigeeTools.openDashboard",
@@ -181,9 +187,10 @@
     }
   },
   "scripts": {
-    "build": "npm run typecheck && npm run build:extension && npm run build:eslint && npm run build:webview && tsx scripts/notices.ts",
+    "build": "npm run typecheck && npm run build:extension && npm run build:eslint && npm run build:typescript && npm run build:webview && tsx scripts/notices.ts",
     "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --sourcemap --metafile=dist/meta-node.json --outdir=dist",
     "build:eslint": "esbuild src/eslint.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-eslint.json --outfile=dist/eslint.js",
+    "build:typescript": "esbuild src/typescriptPlugin.ts src/javascriptService.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-typescript.json --outdir=dist",
     "build:webview": "esbuild src/webview/main.ts src/webview/main.css node_modules/@vscode/codicons/dist/codicon.css --bundle --minify --sourcemap --format=iife --target=chrome128 --loader:.ttf=file \"--entry-names=[name]\" \"--asset-names=[name]\" --metafile=dist/meta-webview.json --outdir=dist/webview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/webview/tsconfig.json --noEmit",
     "check": "npm run format:check && npm run typecheck && npm run data:validate && npm run comparison:validate",
@@ -200,27 +207,29 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:integration": "npm run build && tsx test/integration/run.ts",
     "release:check": "tsx scripts/docs.ts release-check && npm run comparison:validate",
-    "package:alpha": "vsce package --no-dependencies --pre-release",
+    "package:alpha": "vsce package --pre-release",
     "package:npm": "npm run build && tsx scripts/npm-package.ts check",
     "vscode:prepublish": "npm run build"
   },
   "dependencies": {
-    "@vscode-elements/elements": "^2.5.1",
-    "@vscode/codicons": "^0.0.45",
-    "@xml-tools/parser": "^1.0.11",
-    "lit": "^3.3.3",
-    "minimatch": "^10.2.6"
+    "apigee-tools-typescript-plugin": "file:typescript-plugin"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",
     "@types/vscode": "1.96.0",
+    "@vscode-elements/elements": "^2.5.1",
+    "@vscode/codicons": "^0.0.45",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
+    "@xml-tools/parser": "^1.0.11",
     "cheerio": "^1.2.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
+    "lit": "^3.3.3",
+    "minimatch": "^10.2.6",
     "prettier": "3.9.10",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "typescript6": "npm:typescript@^6.0.3"
   }
 }

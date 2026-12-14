@@ -1,0 +1,359 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { promisify } from 'node:util';
+import ts from 'typescript6';
+import rhinoData from '../data/javascript/rhino.json';
+import * as serviceModule from '../src/javascriptService';
+import init from '../src/typescriptPlugin';
+
+let root: string;
+let bundles = 0;
+
+before(async () => {
+  root = await realpath(
+    await mkdtemp(path.join(tmpdir(), 'apigee-tools-plugin-')),
+  );
+});
+
+after(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const policies: Record<string, string> = {
+  'JS-Main.xml': `<Javascript name="JS-Main" languageVersion="VERSION_1_7">
+  <Properties>
+    <Property name="limit">5</Property>
+    <Property name="target">https://example.com</Property>
+  </Properties>
+  <IncludeURL>jsc://util.js</IncludeURL>
+  <ResourceURL>jsc://main.js</ResourceURL>
+</Javascript>`,
+  'JS-Old.xml':
+    '<Javascript name="JS-Old"><ResourceURL>jsc://old.js</ResourceURL></Javascript>',
+  'VA-Key.xml':
+    '<VerifyAPIKey name="VA-Key"><APIKey ref="request.header.x-api-key"/></VerifyAPIKey>',
+  'AM-Vars.xml': `<AssignMessage name="AM-Vars">
+  <AssignVariable><Name>order.currency</Name><Value>EUR</Value></AssignVariable>
+</AssignMessage>`,
+  'SC-Stock.xml':
+    '<ServiceCallout name="SC-Stock"><Response>stockResponse</Response></ServiceCallout>',
+};
+
+const utilities =
+  "function sumRatings(list) {\n  return list.length;\n}\ncontext.setVariable('reviews.total', 1);\n";
+
+type Session = {
+  service: ts.LanguageService;
+  plugin: ts.server.PluginModule;
+  file: string;
+  position: number;
+  logs: string[];
+};
+
+/**
+ * Writes a bundle whose main.js holds the code, with `|` marking the cursor,
+ * and wraps a project language service with the plugin as tsserver does.
+ */
+async function open(code: string, script = 'main.js'): Promise<Session> {
+  const bundle = path.join(root, `bundle-${bundles++}`, 'apiproxy');
+  await mkdir(path.join(bundle, 'policies'), { recursive: true });
+  await mkdir(path.join(bundle, 'resources', 'jsc'), { recursive: true });
+  for (const [name, xml] of Object.entries(policies)) {
+    await writeFile(path.join(bundle, 'policies', name), xml);
+  }
+  await writeFile(path.join(bundle, 'resources', 'jsc', 'util.js'), utilities);
+  const position = code.indexOf('|');
+  const text = code.replace('|', '');
+  const file = path.join(bundle, 'resources', 'jsc', script);
+  // The editor holds the text; the file on disk is older
+  await writeFile(file, '// saved\n');
+  const host: ts.LanguageServiceHost = {
+    getCompilationSettings: () => ({ allowJs: true }),
+    getScriptFileNames: () => [file],
+    getScriptVersion: () => '1',
+    getScriptSnapshot: name =>
+      name === file
+        ? ts.ScriptSnapshot.fromString(text)
+        : ts.sys.fileExists(name)
+          ? ts.ScriptSnapshot.fromString(ts.sys.readFile(name) ?? '')
+          : undefined,
+    getCurrentDirectory: () => root,
+    getDefaultLibFileName: options => ts.getDefaultLibFilePath(options),
+    fileExists: name => name === file || ts.sys.fileExists(name),
+    readFile: name => (name === file ? text : ts.sys.readFile(name)),
+  };
+  const logs: string[] = [];
+  const info = {
+    languageService: ts.createLanguageService(host),
+    project: {
+      projectService: {
+        logger: { info: (message: string) => logs.push(message) },
+        getScriptInfo: (name: string) =>
+          path.resolve(name) === file
+            ? {
+                isScriptOpen: () => true,
+                getLatestVersion: () => '1',
+                getSnapshot: () => ts.ScriptSnapshot.fromString(text),
+              }
+            : undefined,
+      },
+    },
+  } as unknown as ts.server.PluginCreateInfo;
+  const plugin = init({ typescript: ts }, () => serviceModule);
+  return { service: plugin.create(info), plugin, file, position, logs };
+}
+
+/** Lists the completion names at the cursor. */
+function completions({ service, file, position, logs }: Session): string[] {
+  const result = service.getCompletionsAtPosition(file, position, undefined);
+  assert.deepEqual(logs, []);
+  return result?.entries.map(entry => entry.name) ?? [];
+}
+
+const includesAll = (names: readonly string[], expected: readonly string[]) =>
+  assert.deepEqual(
+    expected.filter(name => !names.includes(name)),
+    [],
+    'missing completions',
+  );
+
+const includesNone = (
+  names: readonly string[],
+  unexpected: readonly string[],
+) =>
+  assert.deepEqual(
+    unexpected.filter(name => names.includes(name)),
+    [],
+    'unexpected completions',
+  );
+
+test('members of the object model are completed', async () => {
+  includesAll(completions(await open('context.|')), [
+    'getVariable',
+    'setVariable',
+    'removeVariable',
+    'proxyRequest',
+    'targetResponse',
+    'flow',
+    'session',
+  ]);
+  includesAll(completions(await open('request.content.|')), [
+    'asJSON',
+    'asXML',
+    'asForm',
+  ]);
+  includesAll(
+    completions(
+      await open(
+        "var exchange = httpClient.get('https://example.com');\nexchange.|",
+      ),
+    ),
+    ['getResponse', 'waitForComplete', 'isSuccess'],
+  );
+  includesAll(completions(await open('crypto.getSHA256().|')), [
+    'update',
+    'digest',
+    'digest64',
+  ]);
+});
+
+test('globals are those of Apigee and Rhino, with the libraries', async () => {
+  const names = completions(await open('|'));
+  includesAll(names, [
+    'context',
+    'request',
+    'response',
+    'httpClient',
+    'crypto',
+    'properties',
+    'print',
+    'Request',
+    'JSON',
+    'Math',
+    'XML',
+    'sumRatings',
+    'let',
+    'var',
+  ]);
+  includesNone(names, [
+    'console',
+    'document',
+    'window',
+    'require',
+    'Map',
+    'Promise',
+    'ArrayBuffer',
+    'Intl',
+    'globalThis',
+    'class',
+    'async',
+    'import',
+  ]);
+  // JS-Old runs old.js with VERSION_DEFAULT, which has no let
+  includesNone(completions(await open('|', 'old.js')), ['let', 'sumRatings']);
+});
+
+test('built-ins beyond ES5 are completed where Rhino has them', async () => {
+  const always = (name: string) => {
+    const results = (rhinoData.tests as Record<string, Record<string, string>>)[
+      name
+    ];
+    return Object.values(results).every(status => status === 'ok');
+  };
+  const arrays = completions(await open('[].|'));
+  const strings = completions(await open("''.|"));
+  const math = completions(await open('Math.|'));
+  for (const [names, owner, members] of [
+    [arrays, 'Array.prototype', ['find', 'findIndex', 'includes', 'fill']],
+    [strings, 'String.prototype', ['startsWith', 'padStart', 'trimEnd']],
+    [math, 'Math', ['trunc', 'sign', 'cbrt']],
+  ] as const) {
+    for (const member of members) {
+      assert.ok(always(`${owner}.${member}`), `${owner}.${member} in Rhino`);
+    }
+    includesAll(names, members);
+  }
+  assert.ok(!always('Math.log2'));
+  includesNone(math, ['log2']);
+  includesNone(arrays, ['flat', 'at', 'findLast']);
+  includesNone(strings, ['replaceAll', 'at']);
+});
+
+test('flow variables come from the docs and the bundle', async () => {
+  const get = completions(await open("context.getVariable('|');"));
+  includesAll(get, [
+    'request.verb',
+    'proxy.pathsuffix',
+    'request.header.',
+    'verifyapikey.VA-Key.client_id',
+    'apigee.metrics.policy.AM-Vars.timeTaken',
+    'order.currency',
+    'reviews.total',
+    'stockResponse.content',
+  ]);
+  // Quota variables only apply to Quota policies
+  includesNone(get, ['ratelimit.VA-Key.used.count']);
+  const set = completions(await open("context.setVariable('|', 1);"));
+  includesAll(set, ['order.currency', 'request.header.']);
+  // Apigee ignores writes to client.ip
+  includesNone(set, ['client.ip']);
+});
+
+test('flow variables have documentation and definitions', async () => {
+  const session = await open(
+    "context.getVariable('order.currency');\ncontext.getVariable('request.|verb');",
+  );
+  const { service, file, position } = session;
+  const details = service.getCompletionEntryDetails(
+    file,
+    position,
+    'request.verb',
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  );
+  const docs = details?.documentation?.map(part => part.text).join('') ?? '';
+  assert.match(
+    docs,
+    /\[Apigee reference\]\(https:\/\/docs\.cloud\.google\.com\//,
+  );
+  const hover = service.getQuickInfoAtPosition(file, position);
+  assert.equal(hover?.documentation?.map(part => part.text).join(''), docs);
+
+  const definition = service.getDefinitionAndBoundSpan(file, 22);
+  assert.equal(definition?.definitions?.length, 1);
+  const [place] = definition!.definitions!;
+  assert.equal(path.basename(place.fileName), 'AM-Vars.xml');
+  assert.equal(
+    policies['AM-Vars.xml'].slice(
+      place.textSpan.start,
+      place.textSpan.start + place.textSpan.length,
+    ),
+    'order.currency',
+  );
+});
+
+test('properties come from the policies that run the script', async () => {
+  const session = await open('properties.|');
+  includesAll(completions(session), ['limit', 'target']);
+  const usage = await open('var limit = properties.li|mit;');
+  const hover = usage.service.getQuickInfoAtPosition(
+    usage.file,
+    usage.position,
+  );
+  assert.match(
+    hover?.documentation?.map(part => part.text).join('') ?? '',
+    /`5` in JS-Main/,
+  );
+  const [place] =
+    usage.service.getDefinitionAndBoundSpan(usage.file, usage.position)
+      ?.definitions ?? [];
+  assert.equal(path.basename(place.fileName), 'JS-Main.xml');
+  assert.equal(
+    policies['JS-Main.xml'].slice(
+      place.textSpan.start,
+      place.textSpan.start + place.textSpan.length,
+    ),
+    'limit',
+  );
+  const rename = usage.service.getRenameInfo(usage.file, usage.position);
+  assert.equal(rename.canRename, false);
+});
+
+test('library functions lead to their files', async () => {
+  const { service, file, position } = await open('print(sum|Ratings([]));');
+  const [place] =
+    service.getDefinitionAndBoundSpan(file, position)?.definitions ?? [];
+  assert.equal(path.basename(place.fileName), 'util.js');
+  const help = service.getSignatureHelpItems(file, position + 8, undefined);
+  assert.equal(help?.items[0]?.parameters[0]?.name, 'list');
+  const references = service.findReferences(file, position) ?? [];
+  assert.deepEqual(
+    references
+      .flatMap(symbol => symbol.references)
+      .map(reference => path.basename(reference.fileName))
+      .sort(),
+    ['main.js', 'util.js'],
+  );
+});
+
+test('Apigee names cannot be renamed', async () => {
+  const { service, file, position } = await open('cont|ext.flow;');
+  assert.equal(service.getRenameInfo(file, position).canRename, false);
+  const hover = service.getQuickInfoAtPosition(file, position);
+  assert.match(
+    hover?.displayParts?.map(part => part.text).join('') ?? '',
+    /context: ApigeeContext/,
+  );
+});
+
+test('disabled settings leave scripts to the project', async () => {
+  const session = await open('context.|');
+  session.plugin.onConfigurationChanged?.({ enabled: false });
+  includesNone(completions(session), ['getVariable']);
+  session.plugin.onConfigurationChanged?.({ enabled: true });
+  includesAll(completions(session), ['getVariable']);
+});
+
+test('the extension package ships the plugin and no other dependencies', async () => {
+  // tsserver loads plugins by package name from node_modules of the extension
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [path.join('node_modules', '@vscode', 'vsce', 'vsce'), 'ls'],
+    { cwd: path.resolve(__dirname, '..') },
+  );
+  const files = stdout.split('\n').map(line => line.trim());
+  assert.deepEqual(
+    files.filter(file => /^(?:node_modules|typescript-plugin)\//.test(file)),
+    [
+      'node_modules/apigee-tools-typescript-plugin/index.js',
+      'node_modules/apigee-tools-typescript-plugin/package.json',
+    ],
+  );
+  assert.ok(files.includes('data/javascript/apigee.d.ts'));
+});
