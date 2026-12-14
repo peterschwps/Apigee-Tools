@@ -14,6 +14,7 @@ import {
   type BundleSymbol,
 } from './bundleRename';
 import { complete, type Suggestion } from './completion';
+import { conditionFormat, type ConditionLayout } from './conditions';
 import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
 import { classifyDocument, type LintIssue } from './linter';
@@ -230,7 +231,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerCodeActionsProvider(
       xmlFiles,
       codeActionProvider(published, specs),
-      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+      {
+        providedCodeActionKinds: [
+          vscode.CodeActionKind.QuickFix,
+          vscode.CodeActionKind.RefactorRewrite,
+        ],
+      },
     ),
     vscode.languages.registerDefinitionProvider(
       xmlFiles,
@@ -336,8 +342,58 @@ function codeActionProvider(
             for (const change of edits) addTextEdit(edit, document, change);
           }),
         ),
+        ...conditionActions(document, range, codeActionContext),
       ];
     },
+  };
+}
+
+/** Offers to format the conditions that a range touches. */
+function conditionActions(
+  document: vscode.TextDocument,
+  range: vscode.Range,
+  codeActionContext: vscode.CodeActionContext,
+): vscode.CodeAction[] {
+  const kind = vscode.CodeActionKind.RefactorRewrite;
+  if (codeActionContext.only && !codeActionContext.only.contains(kind)) {
+    return [];
+  }
+  const { count, edits } = conditionFormat(
+    document.getText(),
+    document.offsetAt(range.start),
+    document.offsetAt(range.end),
+    conditionLayout(document),
+  );
+  if (!count) return [];
+  const action = new vscode.CodeAction(
+    count === 1 ? 'Format condition' : `Format ${count} conditions`,
+    kind,
+  );
+  action.edit = new vscode.WorkspaceEdit();
+  for (const change of edits) addTextEdit(action.edit, document, change);
+  return [action];
+}
+
+/** Indents conditions like the editor of the document indents its lines. */
+function conditionLayout(document: vscode.TextDocument): ConditionLayout {
+  const options = vscode.window.visibleTextEditors.find(
+    editor => editor.document === document,
+  )?.options;
+  const editorSettings = vscode.workspace.getConfiguration('editor', document);
+  const tabSize =
+    typeof options?.tabSize === 'number'
+      ? options.tabSize
+      : editorSettings.get<number>('tabSize', 4);
+  const insertSpaces =
+    typeof options?.insertSpaces === 'boolean'
+      ? options.insertSpaces
+      : editorSettings.get<boolean>('insertSpaces', true);
+  // Conditions longer than the configured width break over lines
+  const width = settings(document).get<number>('conditionLineWidth', 80);
+  return {
+    indentUnit: insertSpaces ? ' '.repeat(tabSize) : '\t',
+    tabSize,
+    width: Number.isFinite(width) && width > 0 ? width : 80,
   };
 }
 

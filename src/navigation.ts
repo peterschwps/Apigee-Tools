@@ -4,6 +4,7 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { collectReferences, findBundleRoot, referencePattern } from './bundle';
+import { conditionOnOneLine } from './conditions';
 import type { DocumentKind } from './spec';
 import { lineColumn, parseXml, type XmlNode } from './xml';
 
@@ -297,8 +298,10 @@ function stepSymbol(step: XmlNode): OutlineSymbol {
   };
 }
 
+/** Returns a condition on one line, also when it is formatted over several. */
 function conditionOf(node: XmlNode): string | undefined {
-  return textOf(node, 'Condition');
+  const text = textOf(node, 'Condition');
+  return text === undefined ? undefined : conditionOnOneLine(text);
 }
 
 function textOf(node: XmlNode, child: string): string | undefined {
