@@ -107,6 +107,12 @@
           "type": "boolean",
           "default": true,
           "description": "Whether key value map entries with JSON or XML open formatted. They are always saved without the whitespace between tokens and tags."
+        },
+        "apigeeTools.conditionLineWidth": {
+          "type": "integer",
+          "default": 80,
+          "minimum": 40,
+          "markdownDescription": "Column up to which **Format condition** keeps a condition on one line, counted from the start of its line. Longer conditions break over several lines."
         }
       }
     },

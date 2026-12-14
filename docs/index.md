@@ -131,11 +131,12 @@ Use VS Code settings or a workspace settings file:
 {
   "apigeeTools.enabled": true,
   "apigeeTools.exclude": ["**/generated/**"],
-  "apigeeTools.ignore": []
+  "apigeeTools.ignore": [],
+  "apigeeTools.conditionLineWidth": 80
 }
 ```
 
-Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation.
+Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation. `conditionLineWidth` is the column up to which [Format condition](#formatting-conditions) keeps a condition on one line; it is at least 40.
 
 ## Inline suppression
 
@@ -171,7 +172,7 @@ When the list is sorted, a comment directly above an entry, such as an `apigee-t
 
 ## Formatting conditions
 
-Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditions selected, the action formats all of them. A condition that fits within 80 columns, counted from the start of its line, stays on one line or joins one. A longer one breaks over lines:
+Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditions selected, the action formats all of them. A condition that fits within 80 columns, counted from the start of its line, stays on one line or joins one; `apigeeTools.conditionLineWidth` sets another width. A longer one breaks over lines:
 
 ```xml
 <Condition>

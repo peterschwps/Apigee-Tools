@@ -536,6 +536,32 @@ const tests: [string, () => Promise<void>][] = [
         const cursor = document.positionAt(
           document.getText().indexOf('MatchesPath'),
         );
+        const titles = async () =>
+          (
+            await vscode.commands.executeCommand<vscode.CodeAction[]>(
+              'vscode.executeCodeActionProvider',
+              document.uri,
+              new vscode.Range(cursor, cursor),
+            )
+          ).map(item => item.title);
+
+        // A wider line keeps the condition on one line, so nothing is offered
+        const settings = vscode.workspace.getConfiguration('apigeeTools');
+        await settings.update(
+          'conditionLineWidth',
+          200,
+          vscode.ConfigurationTarget.Workspace,
+        );
+        try {
+          assert.ok(!(await titles()).includes('Format condition'));
+        } finally {
+          await settings.update(
+            'conditionLineWidth',
+            undefined,
+            vscode.ConfigurationTarget.Workspace,
+          );
+        }
+
         const actions = await vscode.commands.executeCommand<
           vscode.CodeAction[]
         >(

@@ -54,8 +54,6 @@ const delayMs = 250;
 const mergeConflictMarker = /^(?:<{7,}|\|{7,}|>{7,})(?:[ \t][^\r\n]*)?\r?$/m;
 const xmlFiles: vscode.DocumentSelector = { language: 'xml', scheme: 'file' };
 const completionTriggers = ['<', ' ', '=', '"', "'", '>'];
-// Conditions longer than this break over lines
-const conditionWidth = 80;
 
 // Documents whose steps reference policies, which completion suggests
 const stepDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
@@ -381,19 +379,21 @@ function conditionLayout(document: vscode.TextDocument): ConditionLayout {
   const options = vscode.window.visibleTextEditors.find(
     editor => editor.document === document,
   )?.options;
-  const settings = vscode.workspace.getConfiguration('editor', document);
+  const editorSettings = vscode.workspace.getConfiguration('editor', document);
   const tabSize =
     typeof options?.tabSize === 'number'
       ? options.tabSize
-      : settings.get<number>('tabSize', 4);
+      : editorSettings.get<number>('tabSize', 4);
   const insertSpaces =
     typeof options?.insertSpaces === 'boolean'
       ? options.insertSpaces
-      : settings.get<boolean>('insertSpaces', true);
+      : editorSettings.get<boolean>('insertSpaces', true);
+  // Conditions longer than the configured width break over lines
+  const width = settings(document).get<number>('conditionLineWidth', 80);
   return {
     indentUnit: insertSpaces ? ' '.repeat(tabSize) : '\t',
     tabSize,
-    width: conditionWidth,
+    width: Number.isFinite(width) && width > 0 ? width : 80,
   };
 }
 
