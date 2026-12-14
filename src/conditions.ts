@@ -27,7 +27,14 @@ type Expression =
 type Token = {
   kind: 'atom' | 'and' | 'or' | 'not' | '(' | ')';
   text: string;
+  /** Whether whitespace precedes the token. */
+  spaced: boolean;
 };
+
+// && and || as written in XML: as entities, character references, or bare in
+// decoded text
+const andOperator = /^(?:&amp;|&#0*38;|&#x0*26;|&){2}/i;
+const orOperator = /^(?:\||&#0*124;|&#x0*7c;){2}/i;
 
 /** Thrown for a condition that cannot be parsed. */
 class ConditionSyntaxError extends Error {}
@@ -42,8 +49,9 @@ export function conditionFormat(
   end: number,
   layout: ConditionLayout,
 ): ConditionFormat {
-  const root = parseXml(xml).root;
-  if (!root) return { count: 0, edits: [] };
+  // Offsets in a document with XML errors are not reliable
+  const { root, syntaxIssues } = parseXml(xml);
+  if (!root || syntaxIssues.length) return { count: 0, edits: [] };
   const edits: TextEdit[] = [];
   for (const condition of conditionElements(root)) {
     if (condition.end < start || condition.start > end) continue;
@@ -202,50 +210,51 @@ function single(expression: Expression): boolean {
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   let index = 0;
+  let spaced = false;
+  const push = (kind: Token['kind'], token: string): void => {
+    tokens.push({ kind, text: token, spaced });
+    index += token.length;
+    spaced = false;
+  };
   while (index < text.length) {
     const rest = text.slice(index);
     const character = text[index];
     if (/\s/.test(character)) {
       index++;
+      spaced = true;
       continue;
     }
 
-    // Strings in double quotes; single quotes enclose variable names
+    // Strings in double quotes; single quotes enclose variable names. Apigee
+    // ends a string at the next quote, even after a backslash.
     if (character === '"' || character === "'") {
-      let close = index + 1;
-      while (close < text.length && text[close] !== character) {
-        close += text[close] === '\\' ? 2 : 1;
-      }
-      if (close >= text.length)
-        throw new ConditionSyntaxError('Unclosed string.');
-      tokens.push({ kind: 'atom', text: text.slice(index, close + 1) });
-      index = close + 1;
+      const close = text.indexOf(character, index + 1);
+      if (close < 0) throw new ConditionSyntaxError('Unclosed string.');
+      push('atom', text.slice(index, close + 1));
       continue;
     }
     if (character === '(' || character === ')') {
-      tokens.push({ kind: character, text: character });
-      index++;
+      push(character, character);
       continue;
     }
-    const symbol = /^(?:&amp;&amp;|&&|\|\|)/.exec(rest)?.[0];
-    if (symbol) {
-      tokens.push({ kind: symbol === '||' ? 'or' : 'and', text: symbol });
-      index += symbol.length;
+    const and = andOperator.exec(rest)?.[0];
+    const or = orOperator.exec(rest)?.[0];
+    if (and || or) {
+      push(and ? 'and' : 'or', (and ?? or)!);
       continue;
     }
     if (character === '!' && text[index + 1] !== '=') {
-      tokens.push({ kind: 'not', text: '!' });
-      index++;
+      push('not', '!');
       continue;
     }
 
     // Words, including comparison operators and the word forms of and, or, not
     const word = /^[^\s()"']+/.exec(rest)![0];
     const lower = word.toLowerCase();
-    const kind =
-      lower === 'and' || lower === 'or' || lower === 'not' ? lower : 'atom';
-    tokens.push({ kind, text: word });
-    index += word.length;
+    push(
+      lower === 'and' || lower === 'or' || lower === 'not' ? lower : 'atom',
+      word,
+    );
   }
   return tokens;
 }
@@ -268,10 +277,14 @@ function parse(tokens: readonly Token[]): Expression {
       position++;
       return { kind: 'group', inner };
     }
-    const words: string[] = [];
-    while (next()?.kind === 'atom') words.push(tokens[position++].text);
-    if (!words.length) throw new ConditionSyntaxError('Missing comparison.');
-    return { kind: 'comparison', text: words.join(' ') };
+    // Words of a comparison keep whether they were apart, with one space
+    let text = '';
+    while (next()?.kind === 'atom') {
+      const word = tokens[position++];
+      text += (text && word.spaced ? ' ' : '') + word.text;
+    }
+    if (!text) throw new ConditionSyntaxError('Missing comparison.');
+    return { kind: 'comparison', text };
   };
   const chain =
     (kind: 'and' | 'or', operand: () => Expression) => (): Expression => {

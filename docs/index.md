@@ -200,7 +200,7 @@ Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditio
   </Condition>
   ```
 
-Formatting changes only spaces and line breaks. Parentheses, strings, and the spelling of operators, such as `and`, `AND`, `&amp;&amp;`, or `&gt;=`, stay as they are. Indentation follows the editor's settings for the file. Conditions with comments, CDATA, quotes written as entities, or a syntax error are not offered. Apigee accepts conditions over several lines; the outline and the flow view show them on one line.
+Formatting changes only spaces and line breaks between the parts of a condition. Parentheses, strings, and the spelling of operators, such as `and`, `AND`, `&amp;&amp;`, `&#38;&#38;`, or `&gt;=`, stay as they are; within a comparison, repeated spaces become one, and parts without space between them, such as `request.verb="GET"`, stay together. As in Apigee, a string ends at the next quote, even after a backslash. Indentation follows the editor's settings for the file. Conditions with comments, CDATA, quotes written as entities, or a syntax error, and files with XML errors, are not offered. Apigee accepts conditions over several lines; the outline and the flow view show them on one line.
 
 ## Navigation
 
