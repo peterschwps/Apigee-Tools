@@ -169,6 +169,37 @@ Use **Ctrl+.** on the opening `<Policies>` tag in a proxy or shared flow manifes
 
 When the list is sorted, a comment directly above an entry, such as an `apigee-tools disable` directive, and a comment after it on the same line move with that entry. A comment separated by a blank line stays where it is.
 
+## Formatting conditions
+
+Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditions selected, the action formats all of them. A condition that fits within 80 columns, counted from the start of its line, stays on one line or joins one. A longer one breaks over lines:
+
+```xml
+<Condition>
+    (proxy.pathsuffix MatchesPath "/orders/{id}")
+    and (
+        request.verb = "PUT"
+        or request.verb = "PATCH"
+        or request.verb = "DELETE"
+    )
+    and request.header.content-type =| "application/json"
+</Condition>
+```
+
+- Each operand of a long `and` or `or` chain starts its own line, after its operator, so the operators line up at the left.
+- A parenthesized group that does not fit opens: `(` ends its line, the content moves one level in, and `)` gets its own line.
+- Apigee evaluates `and` before `or`. An `and` chain within an `or` chain is indented, so the grouping that Apigee applies shows even without parentheses:
+
+  ```xml
+  <Condition>
+      (found_api_id = null)
+      or (found_api_id = "")
+          and (found_version_id = null)
+      or (found_version_id = "")
+  </Condition>
+  ```
+
+Formatting changes only spaces and line breaks. Parentheses, strings, and the spelling of operators, such as `and`, `AND`, `&amp;&amp;`, or `&gt;=`, stay as they are. Indentation follows the editor's settings for the file. Conditions with comments, CDATA, quotes written as entities, or a syntax error are not offered. Apigee accepts conditions over several lines; the outline and the flow view show them on one line.
+
 ## Navigation
 
 **Go to Definition** (F12 or Ctrl/Cmd+click) follows the names that connect bundle files:

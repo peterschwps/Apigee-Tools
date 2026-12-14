@@ -14,6 +14,7 @@ import {
   type BundleSymbol,
 } from './bundleRename';
 import { complete, type Suggestion } from './completion';
+import { conditionFormat, type ConditionLayout } from './conditions';
 import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
 import { classifyDocument, type LintIssue } from './linter';
@@ -53,6 +54,8 @@ const delayMs = 250;
 const mergeConflictMarker = /^(?:<{7,}|\|{7,}|>{7,})(?:[ \t][^\r\n]*)?\r?$/m;
 const xmlFiles: vscode.DocumentSelector = { language: 'xml', scheme: 'file' };
 const completionTriggers = ['<', ' ', '=', '"', "'", '>'];
+// Conditions longer than this break over lines
+const conditionWidth = 80;
 
 // Documents whose steps reference policies, which completion suggests
 const stepDocuments: ReadonlySet<DocumentKind | undefined> = new Set([
@@ -230,7 +233,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerCodeActionsProvider(
       xmlFiles,
       codeActionProvider(published, specs),
-      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+      {
+        providedCodeActionKinds: [
+          vscode.CodeActionKind.QuickFix,
+          vscode.CodeActionKind.RefactorRewrite,
+        ],
+      },
     ),
     vscode.languages.registerDefinitionProvider(
       xmlFiles,
@@ -336,8 +344,56 @@ function codeActionProvider(
             for (const change of edits) addTextEdit(edit, document, change);
           }),
         ),
+        ...conditionActions(document, range, codeActionContext),
       ];
     },
+  };
+}
+
+/** Offers to format the conditions that a range touches. */
+function conditionActions(
+  document: vscode.TextDocument,
+  range: vscode.Range,
+  codeActionContext: vscode.CodeActionContext,
+): vscode.CodeAction[] {
+  const kind = vscode.CodeActionKind.RefactorRewrite;
+  if (codeActionContext.only && !codeActionContext.only.contains(kind)) {
+    return [];
+  }
+  const { count, edits } = conditionFormat(
+    document.getText(),
+    document.offsetAt(range.start),
+    document.offsetAt(range.end),
+    conditionLayout(document),
+  );
+  if (!count) return [];
+  const action = new vscode.CodeAction(
+    count === 1 ? 'Format condition' : `Format ${count} conditions`,
+    kind,
+  );
+  action.edit = new vscode.WorkspaceEdit();
+  for (const change of edits) addTextEdit(action.edit, document, change);
+  return [action];
+}
+
+/** Indents conditions like the editor of the document indents its lines. */
+function conditionLayout(document: vscode.TextDocument): ConditionLayout {
+  const options = vscode.window.visibleTextEditors.find(
+    editor => editor.document === document,
+  )?.options;
+  const settings = vscode.workspace.getConfiguration('editor', document);
+  const tabSize =
+    typeof options?.tabSize === 'number'
+      ? options.tabSize
+      : settings.get<number>('tabSize', 4);
+  const insertSpaces =
+    typeof options?.insertSpaces === 'boolean'
+      ? options.insertSpaces
+      : settings.get<boolean>('insertSpaces', true);
+  return {
+    indentUnit: insertSpaces ? ' '.repeat(tabSize) : '\t',
+    tabSize,
+    width: conditionWidth,
   };
 }
 
