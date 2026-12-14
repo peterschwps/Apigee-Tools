@@ -136,12 +136,58 @@ const runtimeGlobals: Record<string, 'readonly' | 'writable'> = {
   ...Object.fromEntries(reportedGlobals.map(name => [name, 'readonly'])),
 };
 
-const scriptLocation =
-  /[\\/](?:apiproxy|sharedflowbundle)[\\/]resources[\\/]jsc[\\/].+\.js$/i;
+export { isBundleScript } from './scriptLocation';
 
-/** Returns whether a file is a JavaScript resource of a bundle. */
-export function isBundleScript(file: string): boolean {
-  return scriptLocation.test(file);
+/** A policy file of a bundle with its parsed root element. */
+export type PolicyFile = { file: string; root: XmlNode | undefined };
+
+/**
+ * Describes a JavaScript policy with its scripts, or returns nothing for
+ * other policies.
+ */
+export function javascriptPolicy(
+  { file, root }: PolicyFile,
+  bundleRoot: string,
+): ScriptPolicy | undefined {
+  if (root?.name !== 'Javascript') return undefined;
+  const scriptDirectory = path.join(bundleRoot, 'resources', 'jsc');
+  const scripts = ['IncludeURL', 'ResourceURL'].flatMap(name =>
+    root.children
+      .filter(child => child.name === name)
+      .map(child => /^jsc:\/\/(.+)$/.exec(child.text?.value ?? '')?.[1])
+      .filter((url): url is string => Boolean(url))
+      .map(url => path.join(scriptDirectory, url)),
+  );
+  const attribute = (name: string) =>
+    root.attributes.find(item => item.name === name)?.value;
+  const declared = attribute('languageVersion');
+  return {
+    name: attribute('name') ?? path.basename(file, path.extname(file)),
+    file,
+    version: languageVersions.includes(declared as LanguageVersion)
+      ? (declared as LanguageVersion)
+      : 'VERSION_DEFAULT',
+    scripts,
+  };
+}
+
+/** Finds the JavaScript policies among a bundle's policy files that run a script. */
+export function policiesRunning(
+  file: string,
+  policyFiles: readonly PolicyFile[],
+): ScriptPolicy[] {
+  const bundleRoot = findBundleRoot(file);
+  if (!bundleRoot) return [];
+  const target = path.resolve(file).toLowerCase();
+  return policyFiles
+    .map(policyFile => javascriptPolicy(policyFile, bundleRoot))
+    .filter(
+      (policy): policy is ScriptPolicy =>
+        policy !== undefined &&
+        policy.scripts.some(
+          script => path.resolve(script).toLowerCase() === target,
+        ),
+    );
 }
 
 /** Finds the JavaScript policies of the bundle that load a script. */
@@ -159,44 +205,20 @@ export async function scriptPolicies(
     if (isNotFound(error)) return [];
     throw error;
   }
-  const scriptDirectory = path.join(bundleRoot, 'resources', 'jsc');
-  const target = path.resolve(file).toLowerCase();
-  const policies: ScriptPolicy[] = [];
+  const policyFiles: PolicyFile[] = [];
   for (const entry of entries.sort()) {
     if (!entry.toLowerCase().endsWith('.xml')) continue;
     const policyFile = path.join(directory, entry);
-    let root: XmlNode | undefined;
     try {
-      root = parseXml(await read(policyFile)).root;
+      policyFiles.push({
+        file: policyFile,
+        root: parseXml(await read(policyFile)).root,
+      });
     } catch {
       continue;
     }
-    if (root?.name !== 'Javascript') continue;
-    const scripts = ['IncludeURL', 'ResourceURL'].flatMap(name =>
-      root.children
-        .filter(child => child.name === name)
-        .map(child => /^jsc:\/\/(.+)$/.exec(child.text?.value ?? '')?.[1])
-        .filter((url): url is string => Boolean(url))
-        .map(url => path.join(scriptDirectory, url)),
-    );
-    if (
-      !scripts.some(script => path.resolve(script).toLowerCase() === target)
-    ) {
-      continue;
-    }
-    const attribute = (name: string) =>
-      root.attributes.find(item => item.name === name)?.value;
-    const declared = attribute('languageVersion');
-    policies.push({
-      name: attribute('name') ?? path.basename(entry, path.extname(entry)),
-      file: policyFile,
-      version: languageVersions.includes(declared as LanguageVersion)
-        ? (declared as LanguageVersion)
-        : 'VERSION_DEFAULT',
-      scripts,
-    });
   }
-  return policies;
+  return policiesRunning(file, policyFiles);
 }
 
 /**
