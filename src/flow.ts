@@ -3,6 +3,7 @@
 // linter; it reads the files of a bundle from memory, so a local bundle and a
 // deployed revision give the same model.
 import { referencePattern } from './bundle';
+import { conditionOnOneLine } from './conditions';
 import { classifyDocument } from './linter';
 import type {
   FlowBand,
@@ -180,14 +181,14 @@ export function flowModel(files: BundleFiles, kind: Kind): FlowModel {
       const name = child(step, 'Name');
       return {
         policy: textOf(name) ?? '',
-        condition: textOf(child(step, 'Condition')),
+        condition: conditionText(child(step, 'Condition')),
         at: place(file, name?.text?.start ?? step.start),
       };
     });
 
   const flowOf = (node: XmlNode, file: string): Flow => ({
     name: attribute(node, 'name'),
-    condition: textOf(child(node, 'Condition')),
+    condition: conditionText(child(node, 'Condition')),
     description: textOf(child(node, 'Description')),
     request: stepsOf(child(node, 'Request'), file),
     response: stepsOf(child(node, 'Response'), file),
@@ -200,7 +201,7 @@ export function flowModel(files: BundleFiles, kind: Kind): FlowModel {
     const integration = textOf(child(rule, 'IntegrationEndpoint'));
     return {
       name: attribute(rule, 'name'),
-      condition: textOf(child(rule, 'Condition')),
+      condition: conditionText(child(rule, 'Condition')),
       to:
         target !== undefined
           ? { target }
@@ -278,7 +279,7 @@ export function flowModel(files: BundleFiles, kind: Kind): FlowModel {
       faultRules: children(child(root, 'FaultRules'), 'FaultRule').map(
         rule => ({
           name: attribute(rule, 'name'),
-          condition: textOf(child(rule, 'Condition')),
+          condition: conditionText(child(rule, 'Condition')),
           steps: stepsOf(rule, file),
           at: place(file, rule.start),
         }),
@@ -1169,6 +1170,12 @@ function children(node: XmlNode | undefined, name: string): XmlNode[] {
 
 function textOf(node: XmlNode | undefined): string | undefined {
   return node?.text?.value;
+}
+
+/** Returns a condition on one line, also when it is formatted over several. */
+function conditionText(node: XmlNode | undefined): string | undefined {
+  const text = textOf(node);
+  return text === undefined ? undefined : conditionOnOneLine(text);
 }
 
 /** Returns an attribute's value; an empty value counts as none. */
