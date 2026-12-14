@@ -512,6 +512,63 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'a code action formats a long condition over several lines',
+    async () => {
+      const file = workspaceFile(
+        'format',
+        'apiproxy',
+        'proxies',
+        'default.xml',
+      );
+      await vscode.workspace.fs.writeFile(
+        file,
+        Buffer.from(
+          '<ProxyEndpoint name="default">\n    <Flows>\n        <Flow name="orders">\n            <Condition>(proxy.pathsuffix MatchesPath "/orders/{id}") and (request.verb = "GET" or request.verb = "HEAD")</Condition>\n        </Flow>\n    </Flows>\n</ProxyEndpoint>\n',
+        ),
+      );
+      try {
+        const document = await open(
+          'format',
+          'apiproxy',
+          'proxies',
+          'default.xml',
+        );
+        const cursor = document.positionAt(
+          document.getText().indexOf('MatchesPath'),
+        );
+        const actions = await vscode.commands.executeCommand<
+          vscode.CodeAction[]
+        >(
+          'vscode.executeCodeActionProvider',
+          document.uri,
+          new vscode.Range(cursor, cursor),
+        );
+        const action = actions.find(item => item.title === 'Format condition');
+        assert.ok(
+          action?.edit,
+          `expected "Format condition" among: ${actions.map(item => item.title).join(', ')}`,
+        );
+        assert.equal(
+          action.kind?.value,
+          vscode.CodeActionKind.RefactorRewrite.value,
+        );
+        assert.ok(await vscode.workspace.applyEdit(action.edit));
+        assert.match(
+          document.getText(),
+          /\n {12}<Condition>\n {16}\(proxy\.pathsuffix MatchesPath "\/orders\/\{id\}"\)\n {16}and \(request\.verb = "GET" or request\.verb = "HEAD"\)\n {12}<\/Condition>\n/,
+        );
+      } finally {
+        await vscode.workspace.saveAll(false);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
+        await vscode.workspace.fs.delete(workspaceFile('format'), {
+          recursive: true,
+        });
+      }
+    },
+  ],
+  [
     'activation runs no gcloud command',
     async () => {
       assert.deepEqual(gcloudCalls(), []);
