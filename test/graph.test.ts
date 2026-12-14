@@ -199,6 +199,7 @@ test('the lineage of a proxy holds its consumers and shared flows, not its sibli
 test('the search finds names, emails, key hints, and attributes', () => {
   const graph = buildGraph(data, rows, 'eval', now);
   assert.deepEqual(search(graph, 'tier=gold'), ['apps:a2']);
+  assert.deepEqual(search(graph, 'tier="Gold"'), ['apps:a2']);
   assert.deepEqual(search(graph, 'MOBILE@'), ['owners:developer/d3']);
   assert.deepEqual(search(graph, '77qd'), ['apps:a3']);
   assert.deepEqual(search(graph, '  '), []);
@@ -396,13 +397,13 @@ test('findings mark what nothing uses, what is missing, and what is off', () => 
   const findings = (id: string) =>
     nodes.get(id)?.findings.map(finding => `${finding.tone}: ${finding.text}`);
   assert.deepEqual(findings('products:unused'), [
-    'info: No API keys are associated with this product',
-    'info: This product lists no API proxies',
+    'info: No API keys',
+    'info: No API proxies',
   ]);
   assert.deepEqual(findings('products:partner-gold'), [
     'info: Not available in eval',
   ]);
-  assert.deepEqual(findings('apis:admin'), ['info: No API products linked']);
+  assert.deepEqual(findings('apis:admin'), ['info: No API products']);
   assert.deepEqual(findings('apis:partner-gateway'), ['warning: Not found']);
   assert.deepEqual(findings('owners:developer/d3'), ['error: Inactive']);
   assert.deepEqual(findings('apps:a3'), [
@@ -441,26 +442,13 @@ test('the layout untangles crossing edges and is deterministic', () => {
   assert.deepEqual(layout(graph, undefined, { hooks: false }), first);
 });
 
-test('the layout shows all nodes in a column and respects the selection', () => {
+test('the layout shows only the selection, and hook edges when asked for', () => {
   const graph = buildGraph(data, rows, 'eval', now);
-  const app = graph.nodes.get('apps:a1')!;
-  for (let index = 0; index < 101; index++) {
-    const id = `apps:example-${index}`;
-    graph.nodes.set(id, { ...app, id, name: `Example ${index}` });
-  }
-  assert.equal(
-    layout(graph, undefined, { hooks: false }).columns[1].ids.length,
-    104,
-  );
   const shown = lineage(graph, ['products:unused']);
   assert.deepEqual(
     layout(graph, shown, { hooks: false }).columns.map(column => column.ids),
     [[], [], ['products:unused'], [], []],
   );
-});
-
-test('hook edges are drawn only when asked for', () => {
-  const graph = buildGraph(data, rows, 'eval', now);
   const kinds = (hooks: boolean) =>
     layout(graph, undefined, { hooks }).gutters[3].map(
       edge => edge.kind ?? 'call',

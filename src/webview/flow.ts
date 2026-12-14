@@ -175,7 +175,7 @@ function chipOf(map: FlowMap, band: FlowBand, item: FlowItem): Chip {
       const followed = item.cases.find(entry => entry.followed);
       return {
         ...base,
-        label: 'Routes',
+        label: 'Route Rules',
         tip: [
           'Route Rules',
           followed &&

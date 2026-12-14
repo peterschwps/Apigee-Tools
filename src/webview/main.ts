@@ -18,6 +18,7 @@ import type {
   FlowView,
   HostMessage,
   KeyRef,
+  KvmState,
   Problem,
   Relationships,
   Snapshot,
@@ -26,6 +27,7 @@ import type {
 import {
   comparisons,
   deployments,
+  progress,
   signs,
   statuses,
   statusIcon,
@@ -34,6 +36,7 @@ import {
   type DeploymentView,
   type Loaded,
 } from './deployments';
+import { validWidths } from './columns';
 import { details } from './details';
 import {
   drawLinks,
@@ -43,26 +46,27 @@ import {
   type FlowActions,
 } from './flow';
 import type { Column } from './graph';
+import { kvmTab, type KvmActions, type KvmView } from './kvms';
 import { overview } from './overview';
 import { relationshipsTab, type RelationshipActions } from './relationships';
 import { styles } from './styles';
 import { tooltips } from './tooltip';
 
 /** The view state that survives reloads of the webview. */
-type ViewState = DeploymentView & {
-  tab: number;
-  /** Notes closed by the user, hidden until the dashboard closes. */
-  dismissed: string[];
-  /** The node chosen in the Relationships tab, or empty. */
-  node: string;
-  /** The node whose chain stays shown in the Relationships tab, or empty. */
-  pinned: string;
-  /** Percentage of the custom attributes table used for the name column. */
-  attributeNameWidth?: number;
-};
+type ViewState = DeploymentView &
+  KvmView & {
+    tab: number;
+    /** Notes closed by the user, hidden until the dashboard closes. */
+    dismissed: string[];
+    /** The node chosen in the Relationships tab, or empty. */
+    node: string;
+    /** The node whose chain stays shown in the Relationships tab, or empty. */
+    pinned: string;
+  };
 
-// The index of the Relationships tab
+// The indexes of the tabs that load their data once shown
 const relationshipsIndex = 2;
+const kvmIndex = 3;
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewMessage): void;
@@ -117,6 +121,26 @@ const keepScroll = (event: KeyboardEvent) => {
   if (event.key === ' ') event.preventDefault();
 };
 
+/**
+ * Lets VS Code show its Cut, Copy, and Paste only in text fields, where they
+ * work; elsewhere the context menu shows only the actions a view defines.
+ */
+function setPlainContext(host: HTMLElement, event: Event): void {
+  const editable = event
+    .composedPath()
+    .some(
+      item =>
+        item instanceof HTMLElement &&
+        (item.matches('input, textarea') || item.isContentEditable),
+    );
+  if (editable) delete host.dataset.vscodeContext;
+  else {
+    host.dataset.vscodeContext = JSON.stringify({
+      preventDefaultContextMenuItems: true,
+    });
+  }
+}
+
 class ApigeeDashboard extends LitElement {
   static override properties = {
     snapshot: { state: true },
@@ -126,6 +150,8 @@ class ApigeeDashboard extends LitElement {
     missingKey: { state: true },
     copiedKey: { state: true },
     roving: { state: true },
+    kvm: { state: true },
+    kvmTimedOut: { state: true },
   };
 
   static override styles = styles;
@@ -139,9 +165,16 @@ class ApigeeDashboard extends LitElement {
   declare missingKey: boolean;
   declare copiedKey: KeyRef | undefined;
   declare roving: Partial<Record<Column, string>>;
+  declare kvm: KvmState | undefined;
+  declare kvmTimedOut: boolean;
 
   /** Whether the Relationships tab asked the host for its data. */
   private relationshipsRequested = false;
+  /** The organization and environment whose key value maps were asked for. */
+  private kvmRequested = '';
+  private kvmRequestTimer?: ReturnType<typeof setTimeout>;
+  /** The map that the host last asked to choose, chosen once. */
+  private kvmFocus = '';
   private copiedKeyTimer?: ReturnType<typeof setTimeout>;
 
   /** Hides the tooltip once a render removed its element. */
@@ -172,6 +205,26 @@ class ApigeeDashboard extends LitElement {
     },
   };
 
+  // Choosing a map reads its entries first; the format filter of the map
+  // before would hide what the new one holds
+  private readonly kvmActions: KvmActions = {
+    send,
+    setView: patch => {
+      this.setView(
+        patch.kvmMap && patch.kvmMap !== this.view.kvmMap
+          ? { ...patch, kvmFormats: [] }
+          : patch,
+      );
+      if (patch.kvmMap && this.snapshot?.organization) {
+        send({
+          type: 'kvmSelect',
+          organization: this.snapshot.organization,
+          map: patch.kvmMap,
+        });
+      }
+    },
+  };
+
   private readonly relationshipActions: RelationshipActions = {
     select: node => this.setView({ node }),
     setQuery: query => {
@@ -180,8 +233,7 @@ class ApigeeDashboard extends LitElement {
     },
     findKey: key => send({ type: 'findKey', key }),
     copyKey: (app, key) => send({ type: 'copyKey', app, key }),
-    resizeAttributes: attributeNameWidth =>
-      this.setView({ attributeNameWidth }),
+    setColumns: columns => this.setView({ columns }),
     rove: (column, node) => {
       if (this.roving[column] !== node) {
         this.roving = { ...this.roving, [column]: node };
@@ -251,6 +303,7 @@ class ApigeeDashboard extends LitElement {
     this.query = '';
     this.missingKey = false;
     this.roving = {};
+    this.kvm = undefined;
     const saved = vscode.getState();
     this.view = {
       tab: 0,
@@ -266,6 +319,17 @@ class ApigeeDashboard extends LitElement {
       comparison: Array.isArray(saved?.comparison) ? saved.comparison : [],
       node: typeof saved?.node === 'string' ? saved.node : '',
       pinned: typeof saved?.pinned === 'string' ? saved.pinned : '',
+      kvmMap: typeof saved?.kvmMap === 'string' ? saved.kvmMap : '',
+      kvmFilter: typeof saved?.kvmFilter === 'string' ? saved.kvmFilter : '',
+      kvmSort: saved?.kvmSort === 'desc' ? 'desc' : 'asc',
+      kvmFormats: Array.isArray(saved?.kvmFormats) ? saved.kvmFormats : [],
+      kvmProxies: saved?.kvmProxies === true,
+      columns: validWidths(saved?.columns),
+      kvmClosed: Array.isArray(saved?.kvmClosed)
+        ? saved.kvmClosed.filter(
+            (key: unknown) => key === 'environment' || key === 'organization',
+          )
+        : [],
     };
     window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const message = event.data;
@@ -289,15 +353,58 @@ class ApigeeDashboard extends LitElement {
         this.copiedKeyTimer = setTimeout(() => {
           this.copiedKey = undefined;
         }, 900);
+      } else if (message?.type === 'kvm') {
+        this.kvm = message.kvm;
+        if (
+          !message.kvm.loading &&
+          this.kvmRequested ===
+            `${message.kvm.organization}/${message.kvm.environment}`
+        ) {
+          clearTimeout(this.kvmRequestTimer);
+          this.kvmTimedOut = false;
+        }
+        // A map just created is chosen once
+        const focus = message.kvm.focus;
+        if (focus && focus !== this.kvmFocus) {
+          this.kvmFocus = focus;
+          this.setView({
+            kvmMap: focus,
+            ...(focus !== this.view.kvmMap && { kvmFormats: [] }),
+          });
+        }
       } else if (message?.type === 'snapshot') {
         if (message.snapshot.organization !== this.snapshot?.organization) {
           this.copiedKey = undefined;
+          this.kvmRequested = '';
+          this.kvm = undefined;
+          clearTimeout(this.kvmRequestTimer);
+          this.kvmTimedOut = false;
         }
         this.snapshot = message.snapshot;
       }
     });
     ignoreRepeats(this);
     send({ type: 'ready', environment: this.view.environment });
+  }
+
+  private requestKvm(
+    organization: string,
+    environment: string,
+    reload = false,
+  ): void {
+    this.kvmRequested = `${organization}/${environment}`;
+    this.kvmTimedOut = false;
+    clearTimeout(this.kvmRequestTimer);
+    this.kvmRequestTimer = setTimeout(() => {
+      this.kvmTimedOut = true;
+    }, 60_000);
+    send({
+      type: 'kvm',
+      organization,
+      environment,
+      ...(this.view.kvmMap && { map: this.view.kvmMap }),
+      ...(reload && { reload }),
+    });
   }
 
   /** Sets up the tooltips once the shadow root exists. */
@@ -307,7 +414,8 @@ class ApigeeDashboard extends LitElement {
     );
     // VS Code builds the context menu from data-vscode-context of the element
     // that the event targets, which outside the shadow root is this one: a
-    // node of the graph offers Pin and Unpin, anything else the usual menu.
+    // node of the graph offers Pin and Unpin, a text field the usual menu, and
+    // anything else nothing, since Cut, Copy, and Paste do nothing there.
     // The pinned node is always drawn, with its pin, while its pin holds.
     this.addEventListener('contextmenu', event => {
       const node = event
@@ -317,6 +425,28 @@ class ApigeeDashboard extends LitElement {
             item instanceof HTMLElement && item.matches('.graph [data-id]'),
         );
       const id = node?.dataset.id;
+      // A key value map in the tree offers Compare, Export, Import, and
+      // Delete; an entry of a map Open, Delete, and copying
+      const map = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement && item.matches('.kvm-map[data-map]'),
+        );
+      const entry = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement && item.matches('tr[data-entry]'),
+        );
+      // A section of the map tree offers New Map in it
+      const section = event
+        .composedPath()
+        .find(
+          (item): item is HTMLElement =>
+            item instanceof HTMLElement &&
+            item.matches('.kvm-section-row[data-kvm-section]'),
+        );
       if (id) {
         this.dataset.vscodeContext = JSON.stringify({
           webviewSection: 'node',
@@ -324,8 +454,36 @@ class ApigeeDashboard extends LitElement {
           nodePinned: Boolean(node.querySelector('.pin')),
           preventDefaultContextMenuItems: true,
         });
+      } else if (map && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmMap',
+          organization: this.snapshot.organization,
+          map: map.dataset.map,
+          kvmMasked: map.dataset.masked === 'true',
+          kvmComparable: map.dataset.comparable === 'true',
+          preventDefaultContextMenuItems: true,
+        });
+      } else if (section && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmSection',
+          organization: this.snapshot.organization,
+          kvmScope: section.dataset.kvmSection,
+          preventDefaultContextMenuItems: true,
+        });
+      } else if (entry && this.snapshot?.organization) {
+        this.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'kvmEntry',
+          organization: this.snapshot.organization,
+          map: entry.dataset.map,
+          entry: entry.dataset.entry,
+          kvmListed: entry.dataset.listed === 'true',
+          kvmMasked: entry.dataset.masked === 'true',
+          kvmCopyThere: entry.dataset.copyThere === 'true',
+          kvmCopyHere: entry.dataset.copyHere === 'true',
+          preventDefaultContextMenuItems: true,
+        });
       } else {
-        delete this.dataset.vscodeContext;
+        setPlainContext(this, event);
       }
     });
   }
@@ -344,6 +502,20 @@ class ApigeeDashboard extends LitElement {
     ) {
       this.relationshipsRequested = true;
       send({ type: 'relationships' });
+    }
+    // The KVMs tab loads the maps of each environment it shows
+    const organization = this.snapshot?.organization;
+    if (
+      this.view.tab === kvmIndex &&
+      this.snapshot?.trusted &&
+      this.snapshot.rows &&
+      organization
+    ) {
+      const environment = this.effectiveView(this.snapshot).environment;
+      const requested = `${organization}/${environment}`;
+      if (environment && this.kvmRequested !== requested) {
+        this.requestKvm(organization, environment);
+      }
     }
     if (this.focusNext) {
       const selector = this.focusNext;
@@ -369,7 +541,7 @@ class ApigeeDashboard extends LitElement {
     const snapshot = this.snapshot;
     return html`
       ${this.header(snapshot)}
-      ${snapshot ? this.body(snapshot) : progress('Starting…')}
+      ${snapshot ? this.body(snapshot) : progress('Loading…')}
       <div class="tooltip" aria-hidden="true" hidden></div>
     `;
   }
@@ -520,9 +692,16 @@ class ApigeeDashboard extends LitElement {
       this.relationships.organization === snapshot.organization
         ? this.relationships.notes
         : [];
+    const kvmNotes =
+      this.view.tab === kvmIndex &&
+      this.kvm &&
+      this.kvm.organization === snapshot.organization &&
+      this.kvm.environment === this.effectiveView(snapshot).environment
+        ? this.kvm.notes
+        : [];
     const messages = [
       snapshot.problem ? problemNotice(snapshot.problem) : undefined,
-      ...[...(snapshot.notes ?? []), ...relationshipNotes]
+      ...[...(snapshot.notes ?? []), ...relationshipNotes, ...kvmNotes]
         .filter(note => !this.view.dismissed.includes(note.text))
         .map(note =>
           notice(
@@ -541,13 +720,19 @@ class ApigeeDashboard extends LitElement {
         organization && rows
           ? this.tabs({ ...snapshot, overview: organization, rows })
           : snapshot.loading
-            ? progress('Loading from the Apigee API…')
+            ? progress('Loading deployments…')
             : nothing
       }
     `;
   }
 
   private tabs(snapshot: Loaded) {
+    const { organization } = snapshot;
+    const view = this.effectiveView(snapshot);
+    const retryKvm =
+      this.kvmTimedOut && organization
+        ? () => this.requestKvm(organization, view.environment, true)
+        : undefined;
     return html`
       <vscode-tabs
         selected-index=${this.view.tab}
@@ -566,6 +751,9 @@ class ApigeeDashboard extends LitElement {
         <vscode-tab-header slot="header">
           <span class="tab-label">Relationships</span>
         </vscode-tab-header>
+        <vscode-tab-header slot="header">
+          <span class="tab-label">KVMs</span>
+        </vscode-tab-header>
         <vscode-tab-panel>${overview(snapshot, this.actions)}</vscode-tab-panel>
         <vscode-tab-panel>${this.deploymentsTab(snapshot)}</vscode-tab-panel>
         <vscode-tab-panel>
@@ -583,10 +771,17 @@ class ApigeeDashboard extends LitElement {
                     missingKey: this.missingKey,
                     copiedKey: this.copiedKey,
                     roving: this.roving,
-                    attributeNameWidth: this.view.attributeNameWidth,
+                    columns: this.view.columns,
                   },
                   this.relationshipActions,
                 )
+              : nothing
+          }
+        </vscode-tab-panel>
+        <vscode-tab-panel>
+          ${
+            this.view.tab === kvmIndex
+              ? kvmTab(snapshot, this.kvm, view, this.kvmActions, retryKvm)
               : nothing
           }
         </vscode-tab-panel>
@@ -601,7 +796,7 @@ class ApigeeDashboard extends LitElement {
       item => item.kind === view.kind && item.name === view.detail,
     );
     return row
-      ? details(snapshot, row, this.actions)
+      ? details(snapshot, row, this.actions, this.view.columns)
       : deployments(snapshot, view, this.actions);
   }
 }
@@ -787,6 +982,7 @@ class ApigeeFlow extends LitElement {
     this.syncTooltip = tooltips(this, () =>
       this.renderRoot.querySelector('.tooltip'),
     );
+    this.addEventListener('contextmenu', event => setPlainContext(this, event));
   }
 
   /**
@@ -908,7 +1104,7 @@ class ApigeeFlow extends LitElement {
   override render() {
     const flow = this.flow;
     if (!flow) {
-      return html`${progress('Reading the bundle…')}
+      return html`${progress('Reading bundle…')}
         <div class="tooltip" aria-hidden="true" hidden></div>`;
     }
     return html`
@@ -1073,7 +1269,7 @@ class ApigeeFlow extends LitElement {
             </button>
           </p>`,
           undeployed: html`<p class="muted">
-            Not deployed in ${flow.organization}
+            Not deployed in ${flow.organization}.
           </p>`,
         }[flow.environments]
       }
@@ -1113,19 +1309,19 @@ function notice(
 
 /** A problem with the actions that help with its reason. */
 function problemNotice(problem: Problem) {
-  const retry = button('Try again', { type: 'refresh' }, true);
+  const retry = button('Try Again', { type: 'refresh' }, true);
   const pathSetting = html`
     <button class="link" @click=${() => send({ type: 'settings' })}>
-      Set the GCloud path
+      Set GCloud Path
     </button>
   `;
   const actions = {
     gcloudMissing: html`
-      <a href=${installUrl}>Install the Google Cloud CLI</a>
+      <a href=${installUrl}>Install Google Cloud CLI</a>
       ${pathSetting} ${retry}
     `,
     gcloudFailed: html`${pathSetting} ${retry}`,
-    signedOut: html`${button('Sign in with GCloud', { type: 'signIn' })}${retry}`,
+    signedOut: html`${button('Sign In with GCloud', { type: 'signIn' })}${retry}`,
     noOrganization: retry,
     api: retry,
   }[problem.reason];
@@ -1144,14 +1340,6 @@ function button(label: string, message: WebviewMessage, secondary = false) {
       @keydown=${keepScroll}
       >${label}</vscode-button
     >
-  `;
-}
-
-function progress(text: string) {
-  return html`
-    <div class="loading" role="status">
-      <vscode-progress-ring></vscode-progress-ring>${text}
-    </div>
   `;
 }
 

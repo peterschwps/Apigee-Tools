@@ -1,0 +1,29 @@
+[
+  {
+    "name": "shop-global",
+    "entries": [
+      {
+        "name": "support.email",
+        "value": "support@shop.example"
+      },
+      {
+        "name": "rate.plans",
+        "value": "{\"default\":100,\"partner\":1000}"
+      }
+    ]
+  },
+  {
+    "name": "orders-config",
+    "apiProxy": "orders-v1",
+    "entries": [
+      {
+        "name": "retry.count",
+        "value": "3"
+      },
+      {
+        "name": "retry.backoff-ms",
+        "value": "250"
+      }
+    ]
+  }
+]

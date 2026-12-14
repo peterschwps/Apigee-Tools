@@ -143,7 +143,7 @@ async function quickFix(
 
 const tests: [string, () => Promise<void>][] = [
   [
-    'reports AX105 as an error with a documentation link',
+    'reports AX105 as an error with a documentation link and fixes it',
     async () => {
       const document = await open('apiproxy', 'policies', 'FC-Typo.xml');
       const diagnostic = await waitFor('AX105', () =>
@@ -157,15 +157,8 @@ const tests: [string, () => Promise<void>][] = [
           ? diagnostic.code.target.toString()
           : '';
       assert.match(target, /^https:\/\/docs\.cloud\.google\.com\/apigee\//);
-    },
-  ],
-  [
-    'quick fix replaces a mistyped enum value',
-    async () => {
-      const document = await open('apiproxy', 'policies', 'FC-Typo.xml');
-      const diagnostic = await waitFor('AX105', () =>
-        linterDiagnostic(document.uri, 'AX105'),
-      );
+
+      // The quick fix replaces the mistyped value
       const action = await quickFix(document, diagnostic, 'Change to "false"');
       assert.ok(await vscode.workspace.applyEdit(action.edit!));
       assert.match(document.getText(), /enabled="false"/);
@@ -543,6 +536,84 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'renaming a shared flow moves its folder and updates callers and deployments',
+    async () => {
+      const files: Record<string, string> = {
+        'rename-flow/sharedflowbundle/rename-flow.xml':
+          '<SharedFlowBundle name="rename-flow">\n  <DisplayName>rename-flow</DisplayName>\n</SharedFlowBundle>\n',
+        'rename-caller/apiproxy/policies/FC-Flow.xml':
+          '<FlowCallout name="FC-Flow">\n  <SharedFlowBundle>rename-flow</SharedFlowBundle>\n</FlowCallout>\n',
+        'environments/dev/deployments.json':
+          '{\n  "proxies": ["rename-caller"],\n  "sharedflows": ["rename-flow"]\n}\n',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        await vscode.workspace.fs.writeFile(
+          workspaceFile(...file.split('/')),
+          Buffer.from(text),
+        );
+      }
+      try {
+        const descriptor = await open(
+          'rename-flow',
+          'sharedflowbundle',
+          'rename-flow.xml',
+        );
+        const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+          'vscode.executeDocumentRenameProvider',
+          descriptor.uri,
+          descriptor.positionAt(
+            descriptor.getText().indexOf('rename-flow"') + 1,
+          ),
+          'renamed-flow',
+        );
+        assert.ok(await vscode.workspace.applyEdit(edit));
+
+        // The descriptor moved with its folder and was edited at its new path
+        const moved = await vscode.workspace.openTextDocument(
+          workspaceFile('renamed-flow', 'sharedflowbundle', 'renamed-flow.xml'),
+        );
+        assert.match(moved.getText(), /<SharedFlowBundle name="renamed-flow">/);
+        assert.match(moved.getText(), /<DisplayName>renamed-flow</);
+        await assert.rejects(
+          Promise.resolve(
+            vscode.workspace.fs.stat(workspaceFile('rename-flow')),
+          ),
+        );
+        const callout = await vscode.workspace.openTextDocument(
+          workspaceFile('rename-caller', 'apiproxy', 'policies', 'FC-Flow.xml'),
+        );
+        assert.match(
+          callout.getText(),
+          /<SharedFlowBundle>renamed-flow<\/SharedFlowBundle>/,
+        );
+        const deployments = await vscode.workspace.openTextDocument(
+          workspaceFile('environments', 'dev', 'deployments.json'),
+        );
+        assert.match(
+          deployments.getText(),
+          /"sharedflows": \["renamed-flow"\]/,
+        );
+      } finally {
+        await vscode.workspace.saveAll(false);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
+        for (const folder of [
+          'rename-flow',
+          'renamed-flow',
+          'rename-caller',
+          'environments',
+        ]) {
+          await Promise.resolve(
+            vscode.workspace.fs.delete(workspaceFile(folder), {
+              recursive: true,
+            }),
+          ).catch(() => undefined);
+        }
+      }
+    },
+  ],
+  [
     'activation runs no gcloud command',
     async () => {
       assert.deepEqual(gcloudCalls(), []);
@@ -696,6 +767,256 @@ const tests: [string, () => Promise<void>][] = [
           [...hooks, sharedFlowPath].sort(),
         );
         assert.equal(gcloudCalls().length, calls);
+      } finally {
+        globalThis.fetch = original;
+      }
+    },
+  ],
+  [
+    'a key value map entry opens as JSON and saves in compact form',
+    async () => {
+      // The dashboard test before started the session through the fake gcloud
+      if (process.platform === 'win32') {
+        console.log('  skipped on Windows: the fake gcloud is a shell script');
+        return;
+      }
+      const entryPath =
+        '/v1/organizations/acme/environments/dev/keyvaluemaps/settings/entries/checkout.config';
+      let stored = '{"limits":{"maxItems":50}}';
+      const writes: unknown[] = [];
+      const original = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (new URL(String(input)).pathname !== entryPath) {
+          return new Response('{}', { status: 404 });
+        }
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as { value: string };
+          writes.push(body);
+          stored = body.value;
+        }
+        return new Response(
+          JSON.stringify({ name: 'checkout.config', value: stored }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      };
+      try {
+        const uri = vscode.Uri.parse(
+          'apigee-kvm:/acme/environments/dev/settings/checkout.config',
+        );
+        await vscode.window.showTextDocument(
+          await vscode.workspace.openTextDocument(uri),
+        );
+        await waitFor('the JSON language', () =>
+          vscode.workspace.textDocuments.some(
+            item =>
+              item.uri.toString() === uri.toString() &&
+              item.languageId === 'json',
+          ),
+        );
+        const editor = await waitFor('the editor', () =>
+          vscode.window.visibleTextEditors.find(
+            item => item.document.uri.toString() === uri.toString(),
+          ),
+        );
+        // Opened formatted for reading, changed, and saved without the
+        // whitespace; Format Value leaves a formatted value as it is
+        const formatted = editor.document.getText();
+        await vscode.commands.executeCommand('apigeeTools.formatValue', uri);
+        assert.equal(editor.document.getText(), formatted);
+        assert.match(formatted, /^\{\n\s+"limits": \{\n/);
+        const at = formatted.indexOf('50');
+        await editor.edit(edit =>
+          edit.replace(
+            new vscode.Range(
+              editor.document.positionAt(at),
+              editor.document.positionAt(at + 2),
+            ),
+            '60',
+          ),
+        );
+        // Saving keeps the change; only Update Value writes it to Apigee
+        assert.ok(await editor.document.save());
+        assert.deepEqual(writes, []);
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
+        assert.deepEqual(writes, [
+          { name: 'checkout.config', value: '{"limits":{"maxItems":60}}' },
+        ]);
+
+        // Unsaved text is saved first, and broken JSON is neither saved
+        // nor written
+        const text = editor.document.getText();
+        await editor.edit(edit =>
+          edit.insert(editor.document.positionAt(text.lastIndexOf('}')), ','),
+        );
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
+        assert.equal(writes.length, 1);
+        assert.ok(editor.document.isDirty);
+
+        // A change saved and then discarded shows the value in Apigee again
+        await editor.edit(edit =>
+          edit.replace(
+            new vscode.Range(
+              editor.document.positionAt(0),
+              editor.document.positionAt(editor.document.getText().length),
+            ),
+            '{"limits":{"maxItems":70}}',
+          ),
+        );
+        assert.ok(await editor.document.save());
+        await vscode.commands.executeCommand(
+          'apigeeTools.showValueChanges',
+          uri,
+        );
+        const diff = await waitFor('the comparison', () =>
+          vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof
+          vscode.TabInputTextDiff
+            ? vscode.window.tabGroups.activeTabGroup.activeTab.input
+            : undefined,
+        );
+        const apigee = await vscode.workspace.openTextDocument(diff.original);
+        assert.match(apigee.getText(), /"maxItems": 60/);
+        await vscode.commands.executeCommand(
+          'workbench.action.closeActiveEditor',
+        );
+        assert.equal(writes.length, 1);
+        await vscode.commands.executeCommand('apigeeTools.updateValue', uri);
+        assert.deepEqual(writes.at(-1), {
+          name: 'checkout.config',
+          value: '{"limits":{"maxItems":70}}',
+        });
+
+        // Closing with a change asks; Discard drops it, Update Value writes.
+        // Editors left open by earlier tests would keep the entry shown
+        await vscode.commands.executeCommand(
+          'workbench.action.closeAllEditors',
+        );
+        const asked: string[] = [];
+        const ask = vscode.window.showInformationMessage;
+        const answer = (choice: string) => {
+          vscode.window.showInformationMessage = (async (
+            message: string,
+            options: vscode.MessageOptions,
+          ) => {
+            asked.push(`${message} ${options.detail}`);
+            return choice;
+          }) as typeof ask;
+        };
+        const closeWith = async (value: string, choice: string) => {
+          answer(choice);
+          const shown = await vscode.window.showTextDocument(
+            await vscode.workspace.openTextDocument(uri),
+          );
+          await shown.edit(edit =>
+            edit.replace(
+              new vscode.Range(
+                shown.document.positionAt(0),
+                shown.document.positionAt(shown.document.getText().length),
+              ),
+              value,
+            ),
+          );
+          assert.ok(await shown.document.save());
+          await vscode.commands.executeCommand(
+            'workbench.action.closeActiveEditor',
+          );
+          await waitFor('the question', () => asked.length > 0);
+        };
+        try {
+          await closeWith('{"limits":{"maxItems":80}}', 'Discard');
+          assert.deepEqual(asked.splice(0), [
+            'Update the value of checkout.config? This changes the key value map settings in dev.',
+          ]);
+          const reopened = await vscode.workspace.openTextDocument(uri);
+          await waitFor('the value in Apigee', () =>
+            reopened.getText().includes('70'),
+          );
+          assert.equal(writes.length, 2);
+          await closeWith('{"limits":{"maxItems":90}}', 'Update Value');
+          await waitFor('the update', () => writes.length === 3);
+          assert.deepEqual(writes.at(-1), {
+            name: 'checkout.config',
+            value: '{"limits":{"maxItems":90}}',
+          });
+        } finally {
+          vscode.window.showInformationMessage = ask;
+        }
+      } finally {
+        globalThis.fetch = original;
+      }
+    },
+  ],
+  [
+    'a list entry shows its items in color, warns about repeats, and hovers per item',
+    async () => {
+      if (process.platform === 'win32') {
+        console.log('  skipped on Windows: the fake gcloud is a shell script');
+        return;
+      }
+      const entryPath =
+        '/v1/organizations/acme/environments/dev/keyvaluemaps/settings/entries/cors.origins';
+      const original = globalThis.fetch;
+      globalThis.fetch = async input =>
+        new URL(String(input)).pathname === entryPath
+          ? new Response(
+              JSON.stringify({
+                name: 'cors.origins',
+                value: 'https://a.example,https://b.example,https://a.example',
+              }),
+              { headers: { 'content-type': 'application/json' } },
+            )
+          : new Response('{}', { status: 404 });
+      try {
+        const uri = vscode.Uri.parse(
+          'apigee-kvm:/acme/environments/dev/settings/cors.origins',
+        );
+        await vscode.window.showTextDocument(
+          await vscode.workspace.openTextDocument(uri),
+        );
+        const document = await waitFor('the list language', () =>
+          vscode.workspace.textDocuments.find(
+            item =>
+              item.uri.toString() === uri.toString() &&
+              item.languageId === 'apigee-kvm-list',
+          ),
+        );
+        // Hovers open below the line, so they cover no tabs or breadcrumbs
+        assert.equal(
+          vscode.workspace
+            .getConfiguration('editor', document)
+            .get('hover.above'),
+          false,
+        );
+        const warnings = await waitFor('the repeated item', () => {
+          const found = vscode.languages.getDiagnostics(uri);
+          return found.length ? found : undefined;
+        });
+        assert.deepEqual(
+          warnings.map(item => [item.message, item.range.start.character]),
+          [['https://a.example is in the list twice.', 36]],
+        );
+        const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
+          'vscode.executeHoverProvider',
+          uri,
+          new vscode.Position(0, 22),
+        );
+        const hover = hovers.find(item =>
+          item.contents.some(part =>
+            String((part as vscode.MarkdownString).value ?? part).includes(
+              '**List** with 3 items',
+            ),
+          ),
+        );
+        assert.deepEqual(
+          [hover?.range?.start.character, hover?.range?.end.character],
+          [18, 35],
+        );
+        assert.equal(
+          document.getText(),
+          'https://a.example,https://b.example,https://a.example',
+        );
+        await vscode.commands.executeCommand(
+          'workbench.action.closeActiveEditor',
+        );
       } finally {
         globalThis.fetch = original;
       }

@@ -1,0 +1,27 @@
+[
+  {
+    "name": "shop-settings",
+    "entries": [
+      {
+        "name": "feature.new-checkout",
+        "value": "false"
+      },
+      {
+        "name": "orders.max-items",
+        "value": "20"
+      },
+      {
+        "name": "checkout.config",
+        "value": "{\"limits\":{\"maxItems\":20,\"maxWeightKg\":30},\"currency\":\"EUR\",\"express\":false}"
+      },
+      {
+        "name": "cors.origins",
+        "value": "https://shop.example,https://admin.shop.example"
+      },
+      {
+        "name": "payments.url",
+        "value": "https://payments-test.shop.example/v2"
+      }
+    ]
+  }
+]

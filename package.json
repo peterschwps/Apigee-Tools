@@ -2,7 +2,7 @@
   "name": "apigee-tools",
   "displayName": "Apigee Tools",
   "publisher": "peterschwps",
-  "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, a JavaScript linter for the Rhino engine of Apigee X, and a read-only dashboard of an organization's deployments.",
+  "description": "Diagnostics, completion, and quick fixes for Apigee X proxy and shared flow XML, based on Google's documentation, a JavaScript linter with completions for the Rhino engine of Apigee X, and a dashboard of an organization's deployments and key value maps.",
   "version": "0.1.9",
   "private": false,
   "license": "MIT",
@@ -48,6 +48,7 @@
   "activationEvents": [
     "onLanguage:xml",
     "onWebviewPanel:apigeeTools.dashboard",
+    "onFileSystem:apigee-kvm",
     "workspaceContains:**/apiproxy/*.xml",
     "workspaceContains:**/sharedflowbundle/*.xml"
   ],
@@ -64,7 +65,7 @@
         "apigeeTools.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable Apigee X diagnostics and completions for bundle XML and JavaScript."
+          "description": "Whether to show diagnostics and completions for bundle XML and JavaScript."
         },
         "apigeeTools.exclude": {
           "type": "array",
@@ -72,7 +73,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Glob patterns for Apigee X XML files to exclude."
+          "description": "Glob patterns of XML files and bundles to exclude from linting and the dashboard."
         },
         "apigeeTools.ignore": {
           "type": "array",
@@ -85,7 +86,7 @@
         "apigeeTools.javascript.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Lint JavaScript resources in `resources/jsc` for Rhino 1.7.13, the JavaScript engine of Apigee X, with the `languageVersion` of the policies that run them, and complete Apigee's object model, flow variables, and policy properties in them."
+          "markdownDescription": "Whether to lint JavaScript resources in `resources/jsc` for Rhino 1.7.13, the JavaScript engine of Apigee X, with the `languageVersion` of the policies that run them, and to complete Apigee's object model, flow variables, and policy properties in them."
         },
         "apigeeTools.javascript.rules": {
           "type": "object",
@@ -121,6 +122,20 @@
           "pattern": "^([a-z][-a-z0-9]*)?$",
           "patternErrorMessage": "Use the name of a GCloud configuration: lower-case letters, digits, and hyphens.",
           "markdownDescription": "Named GCloud configuration for the dashboard, as listed by `gcloud config configurations list`. Leave empty to use the active configuration."
+        },
+        "apigeeTools.protectedEnvironments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Environments, such as `prod`, in which saving a key value map entry asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.",
+          "description": "Environments, such as `prod`, in which updating or importing key value map entries asks for confirmation first. Maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment."
+        },
+        "apigeeTools.formatKVMValues": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether key value map entries with JSON or XML open formatted. They are always saved without the whitespace between tokens and tags."
         }
       }
     },
@@ -130,6 +145,16 @@
         "enableForWorkspaceTypeScriptVersions": true
       }
     ],
+    "configurationDefaults": {
+      "[apigee-kvm-list]": {
+        "editor.wordWrap": "on",
+        "editor.hover.above": false
+      },
+      "[apigee-kvm-jwt]": {
+        "editor.wordWrap": "on",
+        "editor.hover.above": false
+      }
+    },
     "commands": [
       {
         "command": "apigeeTools.openDashboard",
@@ -152,16 +177,146 @@
         "title": "Show Flow",
         "category": "Apigee Tools",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "apigeeTools.updateValue",
+        "title": "Update Value",
+        "category": "Apigee Tools",
+        "icon": "$(check)"
+      },
+      {
+        "command": "apigeeTools.showValueChanges",
+        "title": "Show Changes",
+        "category": "Apigee Tools",
+        "icon": "$(compare-changes)"
+      },
+      {
+        "command": "apigeeTools.formatValue",
+        "title": "Format Value",
+        "category": "Apigee Tools",
+        "icon": "$(indent)"
+      },
+      {
+        "command": "apigeeTools.deleteEntry",
+        "title": "Delete Entry",
+        "category": "Apigee Tools",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "apigeeTools.openKvmEntry",
+        "title": "Open",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.replaceKvmEntry",
+        "title": "Replace Value",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.deleteKvmEntry",
+        "title": "Delete",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.copyKvmEntryThere",
+        "title": "Copy to Other Environment",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.copyKvmEntryHere",
+        "title": "Copy from Other Environment",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.newKvmMap",
+        "title": "New Map",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.compareKvmMap",
+        "title": "Compare",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.exportKvmMap",
+        "title": "Export",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.importKvmMap",
+        "title": "Import",
+        "category": "Apigee Tools"
+      },
+      {
+        "command": "apigeeTools.deleteKvmMap",
+        "title": "Delete",
+        "category": "Apigee Tools"
       }
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "apigeeTools.updateValue",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.showValueChanges",
+          "when": "resourceScheme == apigee-kvm"
+        },
         {
           "command": "apigeeTools.pin",
           "when": "false"
         },
         {
           "command": "apigeeTools.unpin",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.formatValue",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.deleteEntry",
+          "when": "resourceScheme == apigee-kvm"
+        },
+        {
+          "command": "apigeeTools.openKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.replaceKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.deleteKvmEntry",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryThere",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryHere",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.compareKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.exportKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.importKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.deleteKvmMap",
+          "when": "false"
+        },
+        {
+          "command": "apigeeTools.newKvmMap",
           "when": "false"
         }
       ],
@@ -170,9 +325,29 @@
           "command": "apigeeTools.showFlow",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.xml$/i && resourcePath =~ /[\\\\\\/](apiproxy|sharedflowbundle)[\\\\\\/]/i",
           "group": "navigation"
+        },
+        {
+          "command": "apigeeTools.showValueChanges",
+          "when": "resourceScheme == apigee-kvm && (resource in apigeeTools.kvmDrafts || activeEditorIsDirty)",
+          "group": "navigation@0"
+        },
+        {
+          "command": "apigeeTools.updateValue",
+          "when": "resourceScheme == apigee-kvm && (resource in apigeeTools.kvmDrafts || activeEditorIsDirty)",
+          "group": "navigation@0"
+        },
+        {
+          "command": "apigeeTools.formatValue",
+          "when": "resourceScheme == apigee-kvm && editorLangId =~ /^(json|xml)$/",
+          "group": "navigation@1"
         }
       ],
       "webview/context": [
+        {
+          "command": "apigeeTools.newKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmSection'",
+          "group": "map@1"
+        },
         {
           "command": "apigeeTools.pin",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && !nodePinned",
@@ -182,13 +357,84 @@
           "command": "apigeeTools.unpin",
           "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'node' && nodePinned",
           "group": "pin@2"
+        },
+        {
+          "command": "apigeeTools.openKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed && !kvmMasked",
+          "group": "entry@1"
+        },
+        {
+          "command": "apigeeTools.replaceKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed && kvmMasked",
+          "group": "entry@1"
+        },
+        {
+          "command": "apigeeTools.deleteKvmEntry",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmListed",
+          "group": "z_delete@1"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryThere",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmCopyThere",
+          "group": "copy@1"
+        },
+        {
+          "command": "apigeeTools.copyKvmEntryHere",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmEntry' && kvmCopyHere",
+          "group": "copy@2"
+        },
+        {
+          "command": "apigeeTools.compareKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap' && kvmComparable",
+          "group": "map@1"
+        },
+        {
+          "command": "apigeeTools.exportKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap' && !kvmMasked",
+          "group": "file@1"
+        },
+        {
+          "command": "apigeeTools.importKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap'",
+          "group": "file@2"
+        },
+        {
+          "command": "apigeeTools.deleteKvmMap",
+          "when": "webviewId == 'apigeeTools.dashboard' && webviewSection == 'kvmMap'",
+          "group": "z_delete@1"
         }
       ]
-    }
+    },
+    "languages": [
+      {
+        "id": "apigee-kvm-list",
+        "aliases": [
+          "Key Value Map List"
+        ]
+      },
+      {
+        "id": "apigee-kvm-jwt",
+        "aliases": [
+          "Key Value Map JWT"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "apigee-kvm-list",
+        "scopeName": "source.apigee-kvm-list",
+        "path": "./syntaxes/kvm-list.tmLanguage.json"
+      },
+      {
+        "language": "apigee-kvm-jwt",
+        "scopeName": "source.apigee-kvm-jwt",
+        "path": "./syntaxes/kvm-jwt.tmLanguage.json"
+      }
+    ]
   },
   "scripts": {
     "build": "npm run typecheck && npm run build:extension && npm run build:eslint && npm run build:typescript && npm run build:webview && tsx scripts/notices.ts",
-    "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --sourcemap --metafile=dist/meta-node.json --outdir=dist",
+    "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --main-fields=module,main --sourcemap --metafile=dist/meta-node.json --outdir=dist",
     "build:eslint": "esbuild src/eslint.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-eslint.json --outfile=dist/eslint.js",
     "build:typescript": "esbuild src/typescriptPlugin.ts src/javascriptService.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-typescript.json --outdir=dist",
     "build:webview": "esbuild src/webview/main.ts src/webview/main.css node_modules/@vscode/codicons/dist/codicon.css --bundle --minify --sourcemap --format=iife --target=chrome128 --loader:.ttf=file \"--entry-names=[name]\" \"--asset-names=[name]\" --metafile=dist/meta-webview.json --outdir=dist/webview",
@@ -225,6 +471,7 @@
     "cheerio": "^1.2.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
+    "jsonc-parser": "^3.3.1",
     "lit": "^3.3.3",
     "minimatch": "^10.2.6",
     "prettier": "3.9.10",

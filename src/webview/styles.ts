@@ -126,12 +126,21 @@ export const styles = css`
     gap: 10px;
   }
 
+  /* Fields stand on one line; what follows them sits on their dropdowns */
   .context {
     grid-area: context;
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px 20px;
+  }
+
+  .context > :not(.field) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 26px;
+    margin: 0;
   }
 
   .session {
@@ -286,6 +295,11 @@ export const styles = css`
   }
 
   /* The size of an icon, not the 28 px of VS Code Elements */
+  /* Digits of the same count make badges of the same size */
+  vscode-badge {
+    font-variant-numeric: tabular-nums;
+  }
+
   .loading vscode-progress-ring {
     width: 16px;
     height: 16px;
@@ -439,8 +453,10 @@ export const styles = css`
     font-weight: 600;
   }
 
-  tbody th {
-    font-weight: normal;
+  /* Lighter than the column names, so the header stands apart */
+  tbody th,
+  tbody td {
+    font-weight: 350;
   }
 
   tbody tr:last-child > * {
@@ -468,6 +484,75 @@ export const styles = css`
     width: 1%;
     padding-inline: 16px;
     text-align: center;
+  }
+
+  /*
+   * Columns a user resizes: a handle at the right edge of a header, whose
+   * line shows in the header while it is hovered, focused, or dragged. Once
+   * a width changed, the columns keep the widths of their col elements.
+   */
+  .resizable thead th {
+    position: relative;
+  }
+
+  .resizable.sized {
+    table-layout: fixed;
+  }
+
+  /*
+   * Header and row selectors, to win over the widths of single tables.
+   * Headers never clip: their handle reaches past their edge, and a column
+   * is never narrower than its header anyway.
+   */
+  .resizable.sized thead th {
+    width: auto;
+  }
+
+  .resizable.sized tbody th,
+  .resizable.sized tbody td {
+    width: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .column-resizer {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .column-resizer::after {
+    content: '';
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 3px;
+    width: 2px;
+    border-radius: 1px;
+  }
+
+  .column-resizer:hover::after,
+  .column-resizer:focus-visible::after,
+  .column-resizer.dragging::after {
+    background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+  }
+
+  .column-resizer:focus-visible {
+    outline: none;
+  }
+
+  /* A hidden copy of a cell's content, which measures what it needs */
+  .column-probe {
+    position: absolute;
+    visibility: hidden;
+    width: max-content;
+    white-space: nowrap;
   }
 
   /* Columns of the details that are as narrow as their content */
@@ -677,6 +762,75 @@ export const styles = css`
   /* Takes the place of a state icon in "All" */
   .no-icon {
     width: 16px;
+  }
+
+  /* The funnel at the end of a search field */
+  .filter-button {
+    margin-right: -2px;
+  }
+
+  /* A menu of several columns: the columns left, their states right */
+  .filter-menu.columns {
+    display: flex;
+    align-items: flex-start;
+    padding: 0;
+  }
+
+  .filter-columns,
+  .filter-menu.columns .filter-values {
+    padding: 4px;
+  }
+
+  .filter-columns {
+    min-width: 140px;
+    align-self: stretch;
+    border-right: 1px solid
+      var(--vscode-menu-separatorBackground, var(--at-border));
+  }
+
+  .filter-menu.columns .filter-values {
+    min-width: 170px;
+  }
+
+  .filter-column-label {
+    flex: 1;
+  }
+
+  .filter-column vscode-badge {
+    margin-left: 8px;
+  }
+
+  .filter-column[aria-expanded='true'] {
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+
+  /* The filters that are set, below the search field */
+  .filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 2px 0 10px;
+    border: 1px solid var(--at-border);
+    border-radius: 12px;
+    background: var(--at-surface-raised);
+  }
+
+  .chip-label {
+    font-weight: 600;
+  }
+
+  .chip-remove {
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
   }
 
   .details-title {
@@ -893,28 +1047,17 @@ export const styles = css`
   }
 
   .custom-attributes thead th {
-    position: relative;
     white-space: normal;
+  }
+
+  /* Until a user drags its edge, the name takes two fifths */
+  .custom-attributes:not(.sized) thead th:first-child {
+    width: 40%;
   }
 
   .custom-attributes tbody th,
   .custom-attributes tbody td {
     font-weight: 350;
-  }
-
-  .attribute-resizer {
-    position: absolute;
-    z-index: 1;
-    inset: 3px -6px 3px auto;
-    width: 12px;
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
-  }
-
-  .attribute-resizer:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
-    outline-offset: -1px;
   }
 
   .relation-list {
@@ -1536,5 +1679,258 @@ export const styles = css`
 
   .mark-circle::after {
     border-radius: 50%;
+  }
+
+  /* KVMs: the maps on the left, the chosen one on the right */
+  .kvm {
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  /* Narrow, as beside an editor, the maps go above the entries */
+  @media (max-width: 700px) {
+    .kvm {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .kvm-maps {
+      padding: 0 0 12px;
+    }
+  }
+
+  /* The map tree: no card and no line, the card of the entries stands apart */
+  .kvm-maps {
+    display: grid;
+    align-content: start;
+    padding-right: 12px;
+  }
+
+  /*
+   * Section rows as VS Code draws the headers of its views: as wide as the
+   * map rows, lit on hover, with New Map at the right where the counters of
+   * the maps stand
+   */
+  .kvm-section-row {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    margin: 4px -6px 0 0;
+    padding-right: 6px;
+    border-radius: 3px;
+  }
+
+  .kvm-section-row:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  .kvm-section {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 2px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--at-text);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  /* Faded rather than grey, which looks thinner than the other headers */
+  .kvm-section-row.empty .kvm-section {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .kvm-section vscode-icon {
+    color: inherit;
+  }
+
+  .kvm-section-add {
+    width: 21px;
+    height: 20px;
+    opacity: 0;
+  }
+
+  .kvm-section-row:hover .kvm-section-add,
+  .kvm-section-row:focus-within .kvm-section-add {
+    opacity: 1;
+  }
+
+  .kvm-list {
+    display: grid;
+    margin: 0 -6px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .kvm-map {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 22px;
+    padding: 0 6px 0 18px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--at-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* A map being read spins where its counter will stand, centred like it */
+  .kvm-reading {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: 21px;
+  }
+
+  .kvm-list.nested .kvm-map {
+    padding-left: 30px;
+  }
+
+  .kvm-proxy {
+    padding-left: 18px;
+    color: var(--at-text-muted);
+    line-height: 22px;
+  }
+
+  .kvm-map:hover {
+    background: var(--vscode-list-hoverBackground);
+  }
+
+  /* The chosen map in gray, as VS Code shows a selection in an unfocused list */
+  .kvm-map[aria-current='true'] {
+    outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+    outline-offset: -1px;
+    background: var(--vscode-list-inactiveSelectionBackground);
+  }
+
+  .kvm-map:focus-visible,
+  .kvm-section:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+  }
+
+  .kvm-map-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kvm-lock {
+    color: var(--at-text-muted);
+  }
+
+  .kvm-hint,
+  .kvm-hint.loading {
+    margin: 0;
+    padding: 3px 0 3px 18px;
+  }
+
+  /* The glyph of Text sits high in its box */
+  vscode-icon[name='symbol-string'] {
+    translate: 0 2px;
+  }
+
+  .kvm-main {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .kvm-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* A long key ends in an ellipsis before the next column; its tooltip has it all */
+  .kvm-entry {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .kvm-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kvm-entry > :not(.kvm-name) {
+    flex: none;
+  }
+
+  /* Fixed columns, so that long values end in an ellipsis */
+  .kvm-entries {
+    table-layout: fixed;
+  }
+
+  .kvm-entries th:first-child {
+    width: 34%;
+  }
+
+  .kvm-entries .icon-cell {
+    width: 72px;
+  }
+
+  .kvm-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--vscode-editor-font-family);
+    font-size: 12px;
+  }
+
+  .kvm-error {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kvm-none {
+    padding: 8px 0;
+  }
+
+  .kvm-entries .kvm-compared {
+    width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .kvm-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  /* A toggle that is on, such as Compare, as VS Code draws its input options */
+  .icon-button.pressed {
+    outline: 1px solid var(--vscode-inputOption-activeBorder, transparent);
+    outline-offset: -1px;
+    background: var(--vscode-inputOption-activeBackground);
+    color: var(--vscode-inputOption-activeForeground, inherit);
+  }
+
+  .icon-button.pressed vscode-icon {
+    color: inherit;
+  }
+
+  .kvm-missing .link,
+  .kvm-only th {
+    color: var(--at-text-muted);
   }
 `;

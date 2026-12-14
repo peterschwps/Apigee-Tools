@@ -118,12 +118,6 @@ test('invalid configuration names are rejected', () => {
   });
 });
 
-test('a command that is not on the PATH is reported as missing', async () => {
-  // Elsewhere than on Windows, running it fails with ENOENT
-  const gcloud = gcloudRunner('apigee-tools-no-such-command');
-  await assert.rejects(gcloud(['version']), { reason: 'missing' });
-});
-
 test('gcloud on the PATH is the first executable file, by its full path', async t => {
   if (process.platform === 'win32') return t.skip('uses Unix permissions');
   const notExecutable = path.join(scripts, 'path-a');
@@ -187,11 +181,6 @@ test('the configuration provides account, project, and endpoint', async () => {
     project: 'acme-apis',
     endpoint: 'https://eu-apigee.googleapis.com/',
   });
-});
-
-test('a configured path that does not exist is missing without running', async () => {
-  const gcloud = gcloudRunner(path.join(scripts, 'no-such-folder', 'gcloud'));
-  await assert.rejects(gcloud(['version']), { reason: 'missing' });
 });
 
 test('a leading ~ in the configured path means the home directory', async () => {

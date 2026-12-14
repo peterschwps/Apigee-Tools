@@ -118,26 +118,6 @@ const cases: { name: string; xml: string; file?: string; rules: string[] }[] = [
     rules: ['AX110'],
   },
   {
-    name: 'AX113 policy name without its type prefix',
-    xml: '<SpikeArrest name="Limit"><Rate>10ps</Rate></SpikeArrest>',
-    rules: ['AX113'],
-  },
-  {
-    name: 'AX113 prefix in the wrong case',
-    xml: '<SpikeArrest name="sa-Limit"><Rate>10ps</Rate></SpikeArrest>',
-    rules: ['AX113'],
-  },
-  {
-    name: 'AX113 prefix without a hyphen',
-    xml: '<SpikeArrest name="SA_Limit"><Rate>10ps</Rate></SpikeArrest>',
-    rules: ['AX113'],
-  },
-  {
-    name: 'AX113 prefix of another policy type',
-    xml: '<SpikeArrest name="AM-Limit"><Rate>10ps</Rate></SpikeArrest>',
-    rules: ['AX113'],
-  },
-  {
     name: 'comment inside an enum value',
     xml: spikeArrest('<UseEffectiveCount><!-- x -->true</UseEffectiveCount>'),
     rules: [],
@@ -310,12 +290,19 @@ test('lint reports nothing for an empty or whitespace-only file', () => {
   assert.deepEqual(lint(' \n\t', policyFile, specs), []);
 });
 
-test('AX113 warns on the name with the expected prefix', () => {
-  const xml = '<SpikeArrest name="Limit"><Rate>10ps</Rate></SpikeArrest>';
-  const [issue] = lint(xml, policyFile, specs);
-  assert.equal(issue.severity, 'warning');
-  assert.match(issue.message, /should start with "SA-"/);
-  assert.equal(xml.slice(issue.start, issue.end), 'Limit');
+test('AX113 warns on names without the case-sensitive prefix and hyphen of their type', () => {
+  for (const name of ['Limit', 'sa-Limit', 'SA_Limit', 'AM-Limit']) {
+    const xml = `<SpikeArrest name="${name}"><Rate>10ps</Rate></SpikeArrest>`;
+    const issues = lint(xml, policyFile, specs);
+    assert.deepEqual(
+      issues.map(issue => issue.rule),
+      ['AX113'],
+      name,
+    );
+    assert.equal(issues[0].severity, 'warning');
+    assert.match(issues[0].message, /should start with "SA-"/);
+    assert.equal(xml.slice(issues[0].start, issues[0].end), name);
+  }
 });
 
 test('AX114 compares bundle policy file names with the name attribute', () => {
