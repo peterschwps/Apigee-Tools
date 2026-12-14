@@ -1,17 +1,20 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Linter as LinterTypes } from 'eslint';
+import type * as ESTree from 'estree';
 import { findBundleRoot, isNotFound } from './bundle';
 import type { TextEdit } from './fixes';
 import {
   apigeeRules,
   failingVersions,
+  isTypeofGuarded,
   languageVersions,
   reportedGlobals,
   requiredVersion,
   rulesDocumentation,
   syntaxFeatureTest,
   type LanguageVersion,
+  type RuleSettings,
   type ScriptVersion,
 } from './javascriptRules';
 import type { LintIssue } from './linter';
@@ -71,6 +74,7 @@ export const defaultRules: LinterTypes.RulesRecord = {
   'apigee/date-format': 'warn',
   'apigee/read-only-variable': 'warn',
   'apigee/wait-for-complete': 'warn',
+  'apigee/implicit-global': 'warn',
   // ESLint's problem rules; no style rules
   'for-direction': 'error',
   'getter-return': 'error',
@@ -91,7 +95,7 @@ export const defaultRules: LinterTypes.RulesRecord = {
   'no-invalid-regexp': 'error',
   'no-loss-of-precision': 'error',
   'no-obj-calls': 'error',
-  'no-redeclare': ['error', { builtinGlobals: false }],
+  'no-redeclare': ['warn', { builtinGlobals: false }],
   'no-self-assign': 'error',
   'no-self-compare': 'warn',
   'no-setter-return': 'error',
@@ -266,6 +270,99 @@ function eslint(): LinterInstance {
 // Top-level names of library scripts, by file, for their last text
 const libraryNames = new Map<string, { text: string; names: string[] }>();
 
+/**
+ * Names that a library assigns to the global object, as UMD wrappers such as
+ * `(function (root, factory) { root.tv4 = factory(); })(this, …)` and
+ * top-level `this.name = …` do.
+ */
+function globalObjectExports(program: ESTree.Program): string[] {
+  const names: string[] = [];
+  const isThis = (node: ESTree.Node | null | undefined): boolean =>
+    !!node &&
+    (node.type === 'ThisExpression' ||
+      (node.type === 'ConditionalExpression' &&
+        (isThis(node.consequent) || isThis(node.alternate))) ||
+      (node.type === 'LogicalExpression' &&
+        (isThis(node.left) || isThis(node.right))));
+  // Finds `object.name = …` where object is the global object; `this` keeps
+  // that meaning only outside nested functions
+  const collect = (
+    node: unknown,
+    isGlobalObject: (object: ESTree.Node) => boolean,
+    intoFunctions: boolean,
+  ): void => {
+    if (!node || typeof node !== 'object') return;
+    const candidate = node as ESTree.Node;
+    if (
+      !intoFunctions &&
+      (candidate.type === 'FunctionExpression' ||
+        candidate.type === 'FunctionDeclaration')
+    ) {
+      return;
+    }
+    if (
+      candidate.type === 'AssignmentExpression' &&
+      candidate.left.type === 'MemberExpression' &&
+      !candidate.left.computed &&
+      candidate.left.property.type === 'Identifier' &&
+      isGlobalObject(candidate.left.object)
+    ) {
+      names.push(candidate.left.property.name);
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'parent') continue;
+      if (Array.isArray(value)) {
+        for (const item of value) collect(item, isGlobalObject, intoFunctions);
+      } else {
+        collect(value, isGlobalObject, intoFunctions);
+      }
+    }
+  };
+  const isThisExpression = (object: ESTree.Node) =>
+    object.type === 'ThisExpression';
+  for (const statement of program.body) {
+    if (statement.type !== 'ExpressionStatement') continue;
+    collect(statement.expression, isThisExpression, false);
+    const call =
+      statement.expression.type === 'UnaryExpression'
+        ? statement.expression.argument
+        : statement.expression;
+    if (call.type !== 'CallExpression') continue;
+    const callee = call.callee;
+    if (
+      callee.type === 'FunctionExpression' ||
+      callee.type === 'ArrowFunctionExpression'
+    ) {
+      // (function (root) { root.name = …; })(this)
+      const aliases = callee.params.flatMap((param, index) =>
+        param.type === 'Identifier' &&
+        isThis(call.arguments[index] as ESTree.Node | undefined)
+          ? [param.name]
+          : [],
+      );
+      if (aliases.length) {
+        collect(
+          callee.body,
+          object =>
+            object.type === 'Identifier' && aliases.includes(object.name),
+          true,
+        );
+      }
+    } else if (
+      callee.type === 'MemberExpression' &&
+      callee.object.type === 'FunctionExpression' &&
+      !callee.computed &&
+      callee.property.type === 'Identifier' &&
+      ['call', 'apply'].includes(callee.property.name) &&
+      isThis(call.arguments[0] as ESTree.Node | undefined)
+    ) {
+      // (function () { this.name = …; }).call(this)
+      collect(callee.object.body, isThisExpression, false);
+    }
+  }
+  return names;
+}
+
 /** Returns the globals that a script declares or assigns at the top level. */
 function topLevelNames(file: string, text: string): string[] {
   const cached = libraryNames.get(file);
@@ -274,18 +371,21 @@ function topLevelNames(file: string, text: string): string[] {
   linter.verify(text, [
     { languageOptions: { ecmaVersion: 'latest', sourceType: 'script' } },
   ]);
-  const globalScope = linter.getSourceCode()?.scopeManager.globalScope;
+  const sourceCode = linter.getSourceCode();
+  const globalScope = sourceCode?.scopeManager.globalScope;
   const implicit = (
     globalScope as unknown as { implicit?: { variables: { name: string }[] } }
   )?.implicit;
-  const names = globalScope
-    ? [
-        ...globalScope.variables
-          .filter(variable => variable.defs.length)
-          .map(variable => variable.name),
-        ...(implicit?.variables.map(variable => variable.name) ?? []),
-      ]
-    : [];
+  const names =
+    sourceCode && globalScope
+      ? [
+          ...globalScope.variables
+            .filter(variable => variable.defs.length)
+            .map(variable => variable.name),
+          ...(implicit?.variables.map(variable => variable.name) ?? []),
+          ...globalObjectExports(sourceCode.ast as ESTree.Program),
+        ]
+      : [];
   libraryNames.set(file, { text, names });
   return names;
 }
@@ -374,12 +474,78 @@ export function scriptDisableEdit(
   };
 }
 
-/** Recognizes a parse error at E4X XML or a for each…in loop. */
-function rhinoOnlySyntax(code: string, offset: number): boolean {
+/**
+ * Whether a parse error comes from Rhino syntax that ESLint and TypeScript do
+ * not know: E4X, such as XML literals, `x.@id`, `ns::name`, `x..y`, and
+ * `default xml namespace`, or `for each…in` loops.
+ */
+export function rhinoOnlySyntax(code: string, offset: number): boolean {
+  const rest = code.slice(offset);
+  const before = code.slice(Math.max(0, offset - 20), offset);
   return (
-    /^<[A-Za-z_]/.test(code.slice(offset)) ||
-    /\bfor\s+each\s*$/.test(code.slice(Math.max(0, offset - 20), offset + 4))
+    /^<[A-Za-z_]/.test(rest) ||
+    /^(?:@|::)/.test(rest) ||
+    (/^:/.test(rest) && before.endsWith(':')) ||
+    (/^[.(*]/.test(rest) && /\.\s*$/.test(before)) ||
+    /^default\s+xml\s+namespace\b/.test(rest) ||
+    /\bfor\s+each\s*$/.test(before + rest.slice(0, 4))
   );
+}
+
+/** Lines this long mark a minified script, such as a library. */
+const minifiedLine = /[^\r\n]{1000}/;
+
+/**
+ * Finds the globals that a script creates by assigning undeclared names
+ * outside strict mode, and the references to globals behind a `typeof` test.
+ */
+function analyzeGlobals(
+  code: string,
+  known: Readonly<Record<string, unknown>>,
+): { implicit: string[]; guarded: Set<number> } {
+  const linter = eslint();
+  linter.verify(code, [
+    { languageOptions: { ecmaVersion: 'latest', sourceType: 'script' } },
+  ]);
+  const globalScope = linter.getSourceCode()?.scopeManager.globalScope;
+  if (!globalScope) return { implicit: [], guarded: new Set() };
+  const implicit = (
+    globalScope as unknown as { implicit?: { variables: { name: string }[] } }
+  ).implicit;
+  return {
+    implicit: (implicit?.variables ?? [])
+      .map(variable => variable.name)
+      .filter(name => !Object.hasOwn(known, name)),
+    guarded: new Set(
+      globalScope.through
+        .filter(reference =>
+          isTypeofGuarded(
+            reference.identifier,
+            name =>
+              reportedGlobals.includes(name) ||
+              (!Object.hasOwn(known, name) && !globalScope.set.has(name)),
+          ),
+        )
+        .map(reference => reference.identifier.range?.[0] ?? -1),
+    ),
+  };
+}
+
+/** Moves the ranges of findings and their edits by a number of characters. */
+function shiftIssue(issue: ScriptIssue, by: number): ScriptIssue {
+  return {
+    ...issue,
+    start: issue.start + by,
+    end: issue.end + by,
+    fixes: issue.fixes.map(fix => ({
+      ...fix,
+      edits: fix.edits.map(edit => ({
+        ...edit,
+        start: edit.start + by,
+        end: edit.end + by,
+      })),
+    })),
+  };
 }
 
 /**
@@ -389,8 +555,15 @@ function rhinoOnlySyntax(code: string, offset: number): boolean {
 export async function lintScript(
   code: string,
   file: string,
-  { read, rules = {}, ignored = new Set() }: ScriptOptions,
+  options: ScriptOptions,
 ): Promise<ScriptIssue[]> {
+  // ESLint drops a byte order mark, so ranges count from the character after it
+  if (code.startsWith('\uFEFF')) {
+    return (await lintScript(code.slice(1), file, options)).map(issue =>
+      shiftIssue(issue, 1),
+    );
+  }
+  const { read, rules = {}, ignored = new Set() } = options;
   const policies = await scriptPolicies(file, read);
   const versions: ScriptVersion[] = policies.map(policy => ({
     version: policy.version,
@@ -405,27 +578,59 @@ export async function lintScript(
       ]),
     ),
   };
-  const config: LinterTypes.Config[] = [
-    {
-      languageOptions: { ecmaVersion: 'latest', sourceType: 'script', globals },
-      linterOptions: { reportUnusedDisableDirectives: 'off' },
-      plugins: { apigee: { rules: apigeeRules } },
-      settings: { apigee: { versions } },
-      rules: defaultRules,
-    },
-    // A separate object keeps a rule's default options when only its
-    // severity changes
-    { rules },
-  ];
+  const { implicit, guarded } = analyzeGlobals(code, globals);
+  for (const name of implicit) globals[name] = 'writable';
+  const settings: RuleSettings = { versions, implicitGlobals: implicit };
+  const base: LinterTypes.Config = {
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'script', globals },
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
+    plugins: { apigee: { rules: apigeeRules } },
+    settings: { apigee: settings },
+    rules: defaultRules,
+  };
+  // Findings in minified libraries cannot be fixed in place, so only the
+  // checks for what Rhino cannot run apply to them
+  const minified = minifiedLine.test(code)
+    ? Object.fromEntries(
+        [...Object.keys(defaultRules), ...Object.keys(rules)]
+          .filter(rule => !rule.startsWith('apigee/rhino-'))
+          .map(rule => [rule, 'off' as const]),
+      )
+    : {};
   const filename = path.basename(file);
-  let messages: LinterTypes.LintMessage[];
   let settingsProblem: string | undefined;
-  try {
-    messages = eslint().verify(code, config, { filename });
-  } catch (error) {
-    // Rule settings that ESLint rejects fall back to the defaults
-    settingsProblem = (error as Error).message.split('\n')[0];
-    messages = eslint().verify(code, config.slice(0, 1), { filename });
+  const failed = new Map<string, string>();
+  let messages: LinterTypes.LintMessage[] | undefined;
+  while (!messages) {
+    const config: LinterTypes.Config[] = [
+      base,
+      // A separate object keeps a rule's default options when only its
+      // severity changes
+      ...(settingsProblem ? [] : [{ rules }]),
+      {
+        rules: {
+          ...minified,
+          ...Object.fromEntries(
+            [...failed.keys()].map(rule => [rule, 'off' as const]),
+          ),
+        },
+      },
+    ];
+    try {
+      messages = eslint().verify(code, config, { filename });
+    } catch (error) {
+      const problem = (error as Error).message.split('\n')[0];
+      const rule = (error as { ruleId?: unknown }).ruleId;
+      if (typeof rule === 'string' && !failed.has(rule)) {
+        // A rule that fails on this script is left out, so the others still run
+        failed.set(rule, problem);
+      } else if (!settingsProblem && typeof rule !== 'string') {
+        // Rule settings that ESLint rejects fall back to the defaults
+        settingsProblem = problem;
+      } else {
+        throw error;
+      }
+    }
   }
 
   const toOffset = offsets(code);
@@ -441,6 +646,18 @@ export async function lintScript(
       fixes: [],
     });
   }
+  for (const [rule, problem] of failed) {
+    if (skipped.has(rule.toUpperCase())) continue;
+    issues.push({
+      rule,
+      message: `${rule} failed on this script and was skipped: ${problem}`,
+      start: 0,
+      end: Math.min(1, code.length),
+      severity: 'warning',
+      source: ruleDocumentation(rule),
+      fixes: [],
+    });
+  }
   for (const message of messages) {
     const start = toOffset(message.line, message.column);
     const end = message.endLine
@@ -452,7 +669,7 @@ export async function lintScript(
       issues.push({
         rule: parseErrorRule,
         message: rhinoOnly
-          ? 'Apigee Tools cannot parse E4X XML literals or for each…in loops, which Rhino runs, so this script is not checked.'
+          ? 'Apigee Tools cannot parse E4X syntax, such as XML literals, x.@id, or ns::name, or for each…in loops, which Rhino runs, so this script is not checked.'
           : message.message,
         start,
         end: Math.max(end, start + 1),
@@ -463,6 +680,15 @@ export async function lintScript(
     }
     const rule = message.ruleId ?? parseErrorRule;
     if (skipped.has(rule.toUpperCase())) continue;
+    // Directives for rules of other ESLint setups, such as require-jsdoc
+    if (
+      !rule.startsWith('apigee/') &&
+      /^Definition for rule '.+' was not found\.$/.test(message.message)
+    ) {
+      continue;
+    }
+    // Globals behind a typeof test are never read when Apigee lacks them
+    if (rule === 'no-undef' && guarded.has(start)) continue;
     const fixes: ScriptFix[] = (message.suggestions ?? []).map(suggestion => ({
       title: suggestion.desc,
       edits: [

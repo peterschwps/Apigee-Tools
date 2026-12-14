@@ -43,7 +43,7 @@ Warning: Rhino shares the `let` variable of a `for` loop between all iterations,
 
 ### apigee/rhino-builtins {#rhino-builtins}
 
-Error: globals and static members that Apigee's JavaScript lacks, such as `Promise`, `Map`, `console`, `setTimeout`, `fetch`, `require`, `Object.entries`, and `Number.EPSILON`, and Rhino's Java access through `java`, `Packages`, or `JavaImporter`, which Apigee blocks. The message suggests an alternative where there is one; **Change to print()** replaces `console.log`. A script that declares the name itself, such as a polyfill, is not reported.
+Error: globals and static members that Apigee's JavaScript lacks, such as `Promise`, `Map`, `console`, `setTimeout`, `fetch`, `require`, `Object.entries`, and `Number.EPSILON`, and Rhino's Java access through `java`, `Packages`, or `JavaImporter`, which Apigee blocks. The message suggests an alternative where there is one; **Change to print()** replaces `console.log`. Not reported are a script that declares the name itself, a `typeof` test such as `typeof module !== 'undefined'` and the code it guards, branches that only run where a global Apigee lacks exists, and polyfills such as `if (!Object.entries) { Object.entries = … }`.
 
 ### apigee/rhino-methods {#rhino-methods}
 
@@ -73,11 +73,17 @@ Warning: `context.setVariable()` on a flow variable that Apigee ignores writes t
 
 Warning: `waitForComplete()` blocks a thread of the message processor until an `httpClient` call ends, which the [Apigee antipatterns](https://docs.cloud.google.com/apigee/docs/api-platform/antipatterns/wait-for-complete) advise against. Pass a callback to `httpClient.get()` instead.
 
+### apigee/implicit-global {#implicit-global}
+
+Warning: an assignment to a name that neither the script nor its libraries declare, such as `total = 0` without `var`. Rhino then creates a global that the other scripts of the policy share; in strict mode, the assignment fails. The warning marks the first assignment of each name. **Declare total with var** adds `var` to a top-level assignment, or a declaration at the start of the script otherwise. `no-undef` reports only names that are read but never assigned.
+
 ### ESLint rules
 
-The linter is [ESLint](https://eslint.org) with the globals of the JavaScript policy and of its `IncludeURL` libraries. Besides the rules above, it runs ESLint's rules for likely mistakes, such as `no-undef`, `no-unused-vars`, `no-redeclare`, `no-dupe-keys`, `no-const-assign`, `use-isnan`, and `valid-typeof`, but no style rules. `no-const-assign` matters more than usual: Rhino ignores assignments to a `const` without an error.
+The linter is [ESLint](https://eslint.org) with the globals of the JavaScript policy and of its `IncludeURL` libraries, including those that UMD wrappers put on the global object, as `root.tv4 = factory()` does. Besides the rules above, it runs ESLint's rules for likely mistakes, such as `no-undef`, `no-unused-vars`, `no-redeclare`, `no-dupe-keys`, `no-const-assign`, `use-isnan`, and `valid-typeof`, but no style rules. `no-const-assign` matters more than usual: Rhino ignores assignments to a `const` without an error. `no-redeclare` is a warning, because Rhino runs a second `var` of the same name. `no-undef` leaves out references behind a `typeof` test, as `apigee/rhino-builtins` does.
 
-Scripts with E4X XML literals such as `<a/>` or `for each…in` loops run in Rhino, but ESLint cannot parse them; such a script gets one `parse-error` warning and no other findings.
+Minified scripts, with lines of 1,000 characters or more, only get the `apigee/rhino-*` rules: findings in a minified library cannot be fixed in place, but syntax that Rhino lacks still fails the deployment. Directives for rules of other ESLint setups, such as `/* eslint require-jsdoc: 0 */`, are ignored.
+
+Scripts with E4X syntax, such as XML literals like `<a/>`, `order.@id`, `ns::name`, `order..item`, or `default xml namespace`, or with `for each…in` loops run in Rhino, but ESLint cannot parse them; such a script gets one `parse-error` warning and no other findings.
 
 ## Settings
 

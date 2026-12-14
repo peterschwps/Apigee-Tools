@@ -418,6 +418,16 @@ test('prototype methods that Rhino lacks are warnings', async () => {
   assert.match(issues[2].message, /2\.9999999999999996/);
 });
 
+test('members of Object.prototype are no missing built-ins', async () => {
+  // A table lookup of hasOwnProperty used to crash apigee/rhino-methods
+  assert.deepEqual(
+    await lintWith(
+      "var o = {};\nprint(o.hasOwnProperty('x'), Object.hasOwnProperty.call(o, 'x'), o.toString(), Math.valueOf());\n",
+    ),
+    [],
+  );
+});
+
 test('properties, headers, and queryParams values are Java lists', async () => {
   const code = [
     "if (properties.mode === 'strict') print(1);",
@@ -489,6 +499,64 @@ test('globals of IncludeURL libraries are known in the policy script', async () 
   );
 });
 
+test('globals that UMD libraries put on the global object are known', async () => {
+  const umd = [
+    '(function (global, factory) {',
+    "  if (typeof define === 'function' && define.amd) {",
+    '    define([], factory);',
+    "  } else if (typeof module !== 'undefined' && module.exports) {",
+    '    module.exports = factory();',
+    '  } else {',
+    '    global.tv4 = factory();',
+    '  }',
+    '})(this, function () {',
+    '  return { validate: function () { return true; } };',
+    '});',
+    'this.helper = function () { return 1; };',
+    '(function () {',
+    '  this.legacy = 2;',
+    '}).call(this);',
+    '',
+  ].join('\n');
+  const issues = await lintMain(
+    'print(tv4.validate(), helper(), legacy, missing);\n',
+    {
+      policies: { 'JS-Main.xml': policy({ includes: ['tv4.js'] }) },
+      libraries: { 'tv4.js': umd },
+    },
+  );
+  assert.deepEqual(
+    issues.map(issue => issue.message),
+    ["'missing' is not defined."],
+  );
+});
+
+test('branches that need a global Apigee lacks are not checked', async () => {
+  const node = [
+    "if (typeof module !== 'undefined') {",
+    "  var common = require('./common.js');",
+    '  module.exports = common;',
+    '}',
+    "if (typeof window === 'undefined') {",
+    '  print(1);',
+    '} else {',
+    '  window.alert(document.title);',
+    '}',
+    "var run = typeof process !== 'undefined' && process.exit;",
+    '',
+  ].join('\n');
+  assert.deepEqual(await lintWith(node), []);
+  // Apigee has context, so this branch runs
+  assert.deepEqual(
+    rulesOf(
+      await lintWith(
+        "if (typeof context !== 'undefined') {\n  require('x');\n}\nvar x = typeof module !== 'undefined' || require('y');\n",
+      ),
+    ),
+    ['2 apigee/rhino-builtins', '4 apigee/rhino-builtins'],
+  );
+});
+
 test('a library is linted with the version of the policy that loads it', async () => {
   const bundle = path.join(root, 'library', 'apiproxy');
   await mkdir(path.join(bundle, 'policies'), { recursive: true });
@@ -531,11 +599,125 @@ test('scripts that do not parse are reported once', async () => {
   assert.deepEqual(rest, []);
   assert.equal(e4x.rule, 'parse-error');
   assert.equal(e4x.severity, 'warning');
-  assert.match(e4x.message, /E4X XML literals/);
+  assert.match(e4x.message, /cannot parse E4X syntax/);
+  // E4X operators and for each…in, as Apigee's samples use them
+  for (const code of [
+    'var t = rss.channel.item.yweather::condition.@temp;\n',
+    'var id = order.@id;\n',
+    'var items = order..item;\n',
+    'var cheap = order.item.(@price < 10);\n',
+    'var all = order.*;\n',
+    "default xml namespace = 'http://example.com';\n",
+    'for each (var x in [1]) print(x);\n',
+  ]) {
+    const issues = await lintWith(code);
+    assert.deepEqual(
+      issues.map(issue => `${issue.rule} ${issue.severity}`),
+      ['parse-error warning'],
+      code,
+    );
+  }
   const [broken] = await lintWith('var x = ;\n');
   assert.equal(broken.rule, 'parse-error');
   assert.equal(broken.severity, 'error');
   assert.match(broken.message, /^Parsing error: /);
+});
+
+test('assignments to undeclared names create globals with a warning', async () => {
+  const code =
+    'total = 0;\nfor (i = 0; i < 2; i++) total += i;\nfunction add(n) {\n  sum = n;\n}\nadd(1);\nprint(total, sum, missing);\n';
+  const issues = await lintWith(code);
+  assert.deepEqual(rulesOf(issues), [
+    '1 apigee/implicit-global',
+    '2 apigee/implicit-global',
+    '4 apigee/implicit-global',
+    '7 no-undef',
+  ]);
+  assert.ok(
+    issues
+      .filter(issue => issue.rule === 'apigee/implicit-global')
+      .every(issue => issue.severity === 'warning'),
+  );
+  // Top-level assignments get var in place, others a declaration at the top
+  const fixed = issues
+    .filter(issue => issue.rule === 'apigee/implicit-global')
+    .map(issue =>
+      apply(code, issue.fixes[0].edits).split('\n').slice(0, 4).join(' / '),
+    );
+  assert.deepEqual(fixed, [
+    'var total = 0; / for (i = 0; i < 2; i++) total += i; / function add(n) { /   sum = n;',
+    'total = 0; / for (var i = 0; i < 2; i++) total += i; / function add(n) { /   sum = n;',
+    'var sum; / total = 0; / for (i = 0; i < 2; i++) total += i; / function add(n) {',
+  ]);
+  // Strict mode throws on such assignments
+  assert.deepEqual(rulesOf(await lintWith("'use strict';\ntotal = 0;\n")), [
+    '2 no-undef',
+  ]);
+  // Apigee's own globals are no implicit globals
+  assert.deepEqual(rulesOf(await lintWith('response = {};\n')), [
+    '1 no-global-assign',
+  ]);
+});
+
+test('globals and statics behind a typeof or feature test are allowed', async () => {
+  const umd = [
+    "if (typeof define === 'function' && define.amd) {",
+    '  define([], factory);',
+    "} else if (typeof module !== 'undefined' && module.exports) {",
+    '  module.exports = factory();',
+    '}',
+    "var iterable = typeof Symbol === 'function' && typeof Symbol.iterator === 'symbol';",
+    'if (!Object.entries) {',
+    '  Object.entries = function (o) { return Object.keys(o).map(function (k) { return [k, o[k]]; }); };',
+    '}',
+    'var pairs = Object.entries ? Object.entries({}) : [];',
+    'function factory() { return iterable; }',
+    '',
+  ].join('\n');
+  assert.deepEqual(await lintWith(umd), []);
+  assert.deepEqual(
+    rulesOf(
+      await lintWith('module.exports = 1;\nprint(Object.entries({}));\n'),
+    ),
+    ['1 apigee/rhino-builtins', '2 apigee/rhino-builtins'],
+  );
+});
+
+test('directives for rules of other ESLint setups are ignored', async () => {
+  assert.deepEqual(
+    await lintWith(
+      '/* eslint require-jsdoc: 0 */\n// eslint-disable-next-line flowtype/no-weak-types\nprint(1);\n',
+    ),
+    [],
+  );
+  // A typo in an Apigee rule is worth knowing
+  assert.deepEqual(
+    rulesOf(
+      await lintWith(
+        '// eslint-disable-next-line apigee/rhino-sytax\nprint(1);\n',
+      ),
+    ),
+    ['1 apigee/rhino-sytax'],
+  );
+});
+
+test('minified libraries get only the checks for what Rhino cannot run', async () => {
+  const filler = 'var a=1,a=2;if(a=3){}'.repeat(60);
+  const issues = await lintWith(`${filler}let b=1;\n`);
+  assert.deepEqual(rulesOf(issues), ['1 apigee/rhino-syntax']);
+});
+
+test('a byte order mark keeps the ranges of findings and fixes', async () => {
+  const code = '\uFEFFlet a = 1;\r\nprint(`x${a}`);\r\n';
+  const issues = await lintWith(code);
+  assert.deepEqual(
+    issues.map(issue => code.slice(issue.start, issue.end)),
+    ['let', '`x${a}`'],
+  );
+  assert.equal(
+    issues.reduce((text, issue) => apply(text, issue.fixes[0].edits), code),
+    "\uFEFFvar a = 1;\r\nprint('x' + a);\r\n",
+  );
 });
 
 test('settings change rules, and directives and ignores suppress them', async () => {

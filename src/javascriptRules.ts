@@ -29,6 +29,8 @@ export type ScriptVersion = { version: LanguageVersion; policy?: string };
 export type RuleSettings = {
   /** Versions of the policies that run the script; empty means the default. */
   versions: readonly ScriptVersion[];
+  /** Globals that the script creates by assigning undeclared names. */
+  implicitGlobals?: readonly string[];
 };
 
 /** Page that documents the rules; each rule has an anchor there. */
@@ -162,6 +164,195 @@ function isGlobal(sourceCode: SourceCode, node: ESTree.Identifier): boolean {
     if (variable) return variable.defs.length === 0;
   }
   return true;
+}
+
+/** A node with the parent that ESLint adds while it lints. */
+type Linked = ESTree.Node & { parent?: Linked | null };
+
+/** Whether a node contains a typeof test for which the check function holds. */
+function hasTypeofTest(
+  node: unknown,
+  check: (argument: ESTree.Node) => boolean,
+): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const candidate = node as ESTree.Node;
+  if (
+    candidate.type === 'UnaryExpression' &&
+    candidate.operator === 'typeof' &&
+    check(candidate.argument)
+  ) {
+    return true;
+  }
+  return Object.entries(node).some(
+    ([key, value]) =>
+      key !== 'parent' &&
+      (Array.isArray(value)
+        ? value.some(item => hasTypeofTest(item, check))
+        : value && typeof value === 'object' && hasTypeofTest(value, check)),
+  );
+}
+
+/**
+ * Whether code only runs once a test found a feature, as `module.exports` in
+ * `typeof module !== 'undefined' && module.exports`, or is that test. `matches`
+ * tells whether a test expression refers to the feature.
+ */
+function isGuarded(
+  node: Linked,
+  matches: (test: ESTree.Node) => boolean,
+): boolean {
+  let child: Linked = node;
+  for (
+    let parent = node.parent;
+    parent;
+    child = parent, parent = parent.parent
+  ) {
+    if (
+      (parent.type === 'IfStatement' ||
+        parent.type === 'ConditionalExpression') &&
+      child !== parent.test &&
+      matches(parent.test)
+    ) {
+      return true;
+    }
+    if (
+      parent.type === 'LogicalExpression' &&
+      child === parent.right &&
+      matches(parent.left)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The globals whose existence a test asserts or denies with typeof, as in
+ * `typeof module !== 'undefined' && module.exports`.
+ */
+function typeofAssertions(test: ESTree.Node): {
+  exists: string[];
+  absent: string[];
+} {
+  const exists: string[] = [];
+  const absent: string[] = [];
+  const visit = (node: ESTree.Node) => {
+    if (node.type === 'LogicalExpression' && node.operator === '&&') {
+      visit(node.left);
+      visit(node.right);
+      return;
+    }
+    if (
+      node.type !== 'BinaryExpression' ||
+      !['===', '!==', '==', '!='].includes(node.operator)
+    ) {
+      return;
+    }
+    const [unary, literal] =
+      node.left.type === 'UnaryExpression'
+        ? [node.left, node.right]
+        : [node.right, node.left];
+    if (
+      unary.type !== 'UnaryExpression' ||
+      unary.operator !== 'typeof' ||
+      unary.argument.type !== 'Identifier' ||
+      literal.type !== 'Literal' ||
+      typeof literal.value !== 'string'
+    ) {
+      return;
+    }
+    const negated = node.operator.startsWith('!');
+    if (literal.value === 'undefined') {
+      (negated ? exists : absent).push(unary.argument.name);
+    } else if (!negated) {
+      exists.push(unary.argument.name);
+    }
+  };
+  visit(test);
+  return { exists, absent };
+}
+
+/**
+ * Whether a reference to a global is `typeof name`, only runs after a
+ * `typeof name` test, or sits in a branch that only runs where a global that
+ * Apigee lacks exists, as `require()` in `if (typeof module !== 'undefined')`.
+ */
+export function isTypeofGuarded(
+  identifier: ESTree.Identifier,
+  isMissing: (name: string) => boolean = () => false,
+): boolean {
+  const node = identifier as Linked;
+  const parent = node.parent;
+  if (
+    parent?.type === 'UnaryExpression' &&
+    parent.operator === 'typeof' &&
+    parent.argument === identifier
+  ) {
+    return true;
+  }
+  const testsName = (test: ESTree.Node) =>
+    hasTypeofTest(
+      test,
+      argument =>
+        argument.type === 'Identifier' && argument.name === identifier.name,
+    );
+  if (isGuarded(node, testsName)) return true;
+  // Branches that need a global Apigee lacks never run in Apigee
+  let child: Linked = node;
+  for (let up = node.parent; up; child = up, up = up.parent) {
+    let test: ESTree.Node | undefined;
+    let runsWhenPresent = false;
+    if (up.type === 'IfStatement' || up.type === 'ConditionalExpression') {
+      test = up.test;
+      runsWhenPresent = child === up.consequent;
+    } else if (up.type === 'LogicalExpression' && child === up.right) {
+      test = up.left;
+      runsWhenPresent = up.operator === '&&';
+    }
+    if (!test || child === test) continue;
+    const { exists, absent } = typeofAssertions(test);
+    if ((runsWhenPresent ? exists : absent).some(isMissing)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a static member such as `Object.entries` is tested, assigned as a
+ * polyfill, or only used after a test of it, as in `if (!Object.entries)`.
+ */
+function isFeatureTested(
+  sourceCode: SourceCode,
+  node: ESTree.MemberExpression,
+): boolean {
+  const linked = node as Linked;
+  const parent = linked.parent;
+  if (
+    (parent?.type === 'AssignmentExpression' && parent.left === node) ||
+    parent?.type === 'UnaryExpression' ||
+    (parent?.type === 'LogicalExpression' && parent.left === node) ||
+    ((parent?.type === 'IfStatement' ||
+      parent?.type === 'ConditionalExpression') &&
+      parent.test === node)
+  ) {
+    return true;
+  }
+  const text = sourceCode.getText(node);
+  const mentions = (test: unknown): boolean => {
+    if (!test || typeof test !== 'object') return false;
+    const candidate = test as ESTree.Node;
+    if (
+      candidate.type === 'MemberExpression' &&
+      sourceCode.getText(candidate) === text
+    ) {
+      return true;
+    }
+    return Object.entries(test).some(
+      ([key, value]) =>
+        key !== 'parent' &&
+        (Array.isArray(value) ? value.some(mentions) : mentions(value)),
+    );
+  };
+  return isGuarded(linked, mentions);
 }
 
 /** Returns the name of a non-computed or string-literal property. */
@@ -959,6 +1150,16 @@ const rhinoLoopClosure: Rule.RuleModule = {
 type Builtin = { test?: string; tip?: string };
 
 /** Globals that Apigee's JavaScript lacks, by name. */
+/** Looks up a name in a table, ignoring the members of Object.prototype. */
+function lookup<T>(
+  table: Readonly<Record<string, T>> | undefined,
+  name: string | undefined,
+): T | undefined {
+  return table && name !== undefined && Object.hasOwn(table, name)
+    ? table[name]
+    : undefined;
+}
+
 const missingGlobals: Record<string, Builtin> = {
   Promise: {
     test: 'Promise',
@@ -1092,7 +1293,7 @@ const rhinoBuiltins: Rule.RuleModule = {
         for (const variable of globalScope.variables) {
           if (variable.defs.length) continue;
           const name = variable.name;
-          const builtin = missingGlobals[name];
+          const builtin = lookup(missingGlobals, name);
           const message = javaGlobals.has(name)
             ? `Apigee blocks Java classes in JavaScript policies, so ${name} cannot be used.`
             : builtin && missing(name, builtin, settings);
@@ -1100,6 +1301,17 @@ const rhinoBuiltins: Rule.RuleModule = {
           for (const reference of variable.references) {
             const identifier = reference.identifier as ESTree.Identifier &
               Rule.NodeParentExtension;
+            if (
+              isTypeofGuarded(
+                identifier,
+                other =>
+                  Object.hasOwn(missingGlobals, other) ||
+                  javaGlobals.has(other) ||
+                  !globalScope.set.has(other),
+              )
+            ) {
+              continue;
+            }
             const suggest: Rule.SuggestionReportDescriptor[] = [];
             const member = identifier.parent;
             const call = member.parent;
@@ -1127,9 +1339,17 @@ const rhinoBuiltins: Rule.RuleModule = {
       },
       MemberExpression(node: ESTree.MemberExpression) {
         if (node.object.type !== 'Identifier') return;
-        const builtin =
-          missingStatics[node.object.name]?.[propertyName(node) ?? ''];
-        if (!builtin || !isGlobal(sourceCode, node.object)) return;
+        const builtin = lookup(
+          lookup(missingStatics, node.object.name),
+          propertyName(node),
+        );
+        if (
+          !builtin ||
+          !isGlobal(sourceCode, node.object) ||
+          isFeatureTested(sourceCode, node)
+        ) {
+          return;
+        }
         const message = missing(
           `${node.object.name}.${propertyName(node)}`,
           builtin,
@@ -1209,7 +1429,7 @@ const rhinoMethods: Rule.RuleModule = {
       'CallExpression > MemberExpression.callee'(
         node: ESTree.MemberExpression,
       ) {
-        const method = missingMethods[propertyName(node) ?? ''];
+        const method = lookup(missingMethods, propertyName(node));
         if (!method) return;
         if (
           !method.tests.some(
@@ -1601,6 +1821,71 @@ export function referencedTests(): string[] {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// Implicit globals
+
+const implicitGlobal: Rule.RuleModule = {
+  meta: meta(
+    'implicit-global',
+    'suggestion',
+    'Assignments to undeclared names, which create globals of the policy',
+    {
+      implicit:
+        "{{name}} is assigned without a declaration, so it becomes a global that the policy's other scripts share.",
+    },
+  ),
+  create(context) {
+    const names = settingsOf(context).implicitGlobals ?? [];
+    return {
+      'Program:exit'(program: ESTree.Program) {
+        if (!names.length) return;
+        const globalScope = context.sourceCode.getScope(program as Rule.Node);
+        for (const name of names) {
+          const first = globalScope.set
+            .get(name)
+            ?.references.find(reference => reference.isWrite());
+          if (!first) continue;
+          const identifier = first.identifier as ESTree.Identifier & Linked;
+          const statement = identifier.parent;
+          // A top-level assignment can declare the name in place
+          const inPlace =
+            (statement?.type === 'AssignmentExpression' &&
+              statement.operator === '=' &&
+              statement.left === identifier &&
+              (statement.parent?.type === 'ExpressionStatement' ||
+                (statement.parent?.type === 'ForStatement' &&
+                  statement.parent.init === statement)) &&
+              context.sourceCode.getScope(identifier as Rule.Node).type ===
+                'global') ||
+            ((statement?.type === 'ForInStatement' ||
+              statement?.type === 'ForOfStatement') &&
+              statement.left === identifier &&
+              context.sourceCode.getScope(identifier as Rule.Node).type ===
+                'global');
+          const firstStatement = program.body[0];
+          context.report({
+            node: identifier,
+            messageId: 'implicit',
+            data: { name },
+            suggest: [
+              {
+                desc: `Declare ${name} with var`,
+                fix: fixer =>
+                  inPlace
+                    ? fixer.insertTextBefore(identifier, 'var ')
+                    : fixer.insertTextBefore(
+                        firstStatement as Rule.Node,
+                        `var ${name};\n`,
+                      ),
+              },
+            ],
+          });
+        }
+      },
+    };
+  },
+};
+
 /** The rules of the `apigee` plugin, by name without the prefix. */
 export const apigeeRules: Record<string, Rule.RuleModule> = {
   'rhino-syntax': rhinoSyntax,
@@ -1616,4 +1901,5 @@ export const apigeeRules: Record<string, Rule.RuleModule> = {
   'date-format': dateFormat,
   'read-only-variable': readOnlyVariable,
   'wait-for-complete': waitForComplete,
+  'implicit-global': implicitGlobal,
 };
