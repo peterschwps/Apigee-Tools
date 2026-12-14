@@ -145,6 +145,27 @@ test('the word not and a long single comparison keep their text', () => {
   );
 });
 
+test('a single comparison stays whole, also in parentheses or after not', () => {
+  const narrow = { ...spaces, width: 40 };
+  assert.equal(
+    format(
+      '            <Condition>request.verb = "GET" and (request.header.user-agent JavaRegex "^Mozilla/.*$") and !(request.header.x-debug = "true") and (request.header.x-region = "eu" or request.header.x-region = "us")</Condition>',
+      narrow,
+    ),
+    [
+      '            <Condition>',
+      '                request.verb = "GET"',
+      '                and (request.header.user-agent JavaRegex "^Mozilla/.*$")',
+      '                and !(request.header.x-debug = "true")',
+      '                and (',
+      '                    request.header.x-region = "eu"',
+      '                    or request.header.x-region = "us"',
+      '                )',
+      '            </Condition>',
+    ].join('\n'),
+  );
+});
+
 test('formatting a formatted condition changes nothing', () => {
   const once = format(
     step(

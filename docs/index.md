@@ -188,6 +188,7 @@ Use **Ctrl+.** in a `<Condition>` to **Format condition**. With several conditio
 
 - Each operand of a long `and` or `or` chain starts its own line, after its operator, so the operators line up at the left.
 - A parenthesized group that does not fit opens: `(` ends its line, the content moves one level in, and `)` gets its own line.
+- A single comparison stays whole, also in parentheses or after `!` or `not`, even if it is wider than the line width: breaking it would not make it narrower.
 - Apigee evaluates `and` before `or`. An `and` chain within an `or` chain is indented, so the grouping that Apigee applies shows even without parentheses:
 
   ```xml

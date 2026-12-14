@@ -1,6 +1,7 @@
 // Formatting of conditions: a condition that fits stays on one line; a longer
 // one breaks before its `and` and `or` operators, opens long parenthesized
 // groups, and indents an `and` chain inside an `or` chain, which binds first.
+// A single comparison stays whole, also in parentheses or after `not`.
 // Independent of VS Code, like the linter.
 import type { TextEdit } from './fixes';
 import { parseXml, type XmlNode } from './xml';
@@ -133,9 +134,11 @@ class Printer {
     suffix: string,
   ): string[] {
     const line = indent + prefix + flat(expression) + suffix;
+    // A single comparison cannot get narrower, even in parentheses
     if (
       columns(line, this.options) <= this.options.width ||
-      expression.kind === 'comparison'
+      expression.kind === 'comparison' ||
+      single(expression)
     ) {
       return [line];
     }
@@ -186,6 +189,13 @@ class Printer {
       return this.layout(operand, indent, lead, end);
     });
   }
+}
+
+/** Returns whether an expression is a comparison, maybe grouped or negated. */
+function single(expression: Expression): boolean {
+  if (expression.kind === 'group') return single(expression.inner);
+  if (expression.kind === 'not') return single(expression.operand);
+  return expression.kind === 'comparison';
 }
 
 /** Splits a condition into strings, parentheses, operators, and other words. */
