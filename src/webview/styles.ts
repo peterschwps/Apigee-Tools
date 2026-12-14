@@ -126,12 +126,21 @@ export const styles = css`
     gap: 10px;
   }
 
+  /* Fields stand on one line; what follows them sits on their dropdowns */
   .context {
     grid-area: context;
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px 20px;
+  }
+
+  .context > :not(.field) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 26px;
+    margin: 0;
   }
 
   .session {
