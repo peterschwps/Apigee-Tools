@@ -6,7 +6,7 @@ The layout follows Cloud Code: proxies in `src/main/apigee/apiproxies`, shared f
 
 ## Linter findings
 
-Each deliberate finding has a comment such as `<!-- expect AX101: … -->` on the line above it. `npm test` checks that the CLI reports exactly these findings, so all other files must stay clean.
+Each deliberate finding has a comment such as `<!-- expect AX101: … -->` or, in scripts, `// expect apigee/rhino-const: …` on the line above it. `npm test` checks that the CLI reports exactly these findings, so all other files must stay clean.
 
 | Bundle | Findings | What it shows |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ Each deliberate finding has a comment such as `<!-- expect AX101: … -->` on th
 | partner-gateway | AX111 | A route rule to a target endpoint that does not exist |
 | LegacyStorefront | AX112, AX113 | An Edge-style manifest that names a deleted policy and a policy name without prefix; a second one is suppressed with `apigee-tools disable` |
 | reviews | AX001, AX105, AX108, AX114 | Work in progress that Apigee would reject; AX105 offers a "Did you mean" fix |
+| reviews | apigee/rhino-syntax, apigee/rhino-const, apigee/rhino-template, apigee/list-value, apigee/rhino-builtins ×2, apigee/wait-for-complete, apigee/status-code | Scripts written like Node.js code: `let` without `languageVersion`, `const` in a loop, a template literal, `console`, and `Map` even with `VERSION_ES6`; a missing property that is always true, a blocking `waitForComplete()`, and a numeric status code |
 | audit-draft | AX108 | A draft shared flow without descriptor whose step names an audit policy that is not written yet |
 
 inventory-soap also has a policy with a byte order mark and CRLF line endings and an ISO-8859-1 XSL file. Neither may show as a difference from the deployed revision.

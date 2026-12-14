@@ -146,14 +146,20 @@
       "decision": "Known coverage or authority differences. Keep a documented exception and do not import the upstream result as a local hard error; see detailed findings."
     },
     {
-      "id": "out-of-scope",
+      "id": "javascript",
       "rules": [
         "PO013",
-        "PO025",
+        "PO025"
+      ],
+      "decision": "Apigee Tools lints JavaScript resources itself, with ESLint and rules for Rhino 1.7.13 in the languageVersion of the policies that run each script (docs/javascript.md). PO013 (JSHint) and PO025 (ESLint with ecmaVersion 5 and style rules) apply other contracts: ecmaVersion 5 rejects const and arrow functions that Rhino runs in every languageVersion, neither knows the languageVersion or Apigee's missing ES2015 objects, and semicolon and quote style are out of scope. Both stay excluded from executable comparisons."
+    },
+    {
+      "id": "out-of-scope",
+      "rules": [
         "DC001",
         "DC002"
       ],
-      "decision": "JavaScript resource linting and Edge-only deprecated policy types are outside this X XML extension. PO013/PO025 are excluded from executable comparisons, including any local resource-linter configuration."
+      "decision": "Edge-only deprecated policy types are outside this Apigee X extension."
     },
     {
       "id": "disabled-upstream",

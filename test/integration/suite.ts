@@ -176,6 +176,60 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    'lints a script with its policy languageVersion and fixes it',
+    async () => {
+      const document = await open(
+        'script',
+        'apiproxy',
+        'resources',
+        'jsc',
+        'total.js',
+      );
+      const syntax = await waitFor('apigee/rhino-syntax', () =>
+        linterDiagnostic(document.uri, 'apigee/rhino-syntax'),
+      );
+      assert.equal(syntax.severity, vscode.DiagnosticSeverity.Error);
+      assert.equal(document.getText(syntax.range), 'let');
+      assert.match(syntax.message, /JS-Total uses VERSION_DEFAULT/);
+      const target =
+        typeof syntax.code === 'object' ? syntax.code.target.toString() : '';
+      assert.match(target, /\/javascript\/#rhino-syntax$/);
+
+      // The fix sets the attribute in the policy, and the script is linted again
+      const raise = await quickFix(
+        document,
+        syntax,
+        'Set languageVersion to VERSION_1_7 in JS-Total',
+      );
+      assert.ok(await vscode.workspace.applyEdit(raise.edit!));
+      const policy = await vscode.workspace.openTextDocument(
+        workspaceFile('script', 'apiproxy', 'policies', 'JS-Total.xml'),
+      );
+      assert.match(policy.getText(), /languageVersion="VERSION_1_7"/);
+      await policy.save();
+      await waitFor(
+        'apigee/rhino-syntax to clear',
+        () => !linterDiagnostic(document.uri, 'apigee/rhino-syntax') && true,
+      );
+
+      const template = await waitFor('apigee/rhino-template', () =>
+        linterDiagnostic(document.uri, 'apigee/rhino-template'),
+      );
+      const convert = await quickFix(
+        document,
+        template,
+        'Convert to string concatenation',
+      );
+      assert.ok(await vscode.workspace.applyEdit(convert.edit!));
+      assert.match(document.getText(), /print\('total ' \+ total\);/);
+      await waitFor(
+        'apigee/rhino-template to clear',
+        () => !linterDiagnostic(document.uri, 'apigee/rhino-template') && true,
+      );
+      await document.save();
+    },
+  ],
+  [
     'a file with merge conflict markers gets diagnostics only once resolved',
     async () => {
       const uri = workspaceFile('apiproxy', 'policies', 'AM-Conflict.xml');

@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, a [JavaScript linter](javascript.md) for the Rhino engine of Apigee X, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 
@@ -28,6 +28,8 @@ VS Code pauses Apigee Tools diagnostics in files with Git merge conflict markers
 | AX113 | Policy name does not use the selected prefix for its type (warning) |
 | AX114 | Policy file name does not match its root name attribute (error) |
 | AX115 | Bundle resource has no static reference (warning) |
+
+JavaScript resources in `resources/jsc` have their own rules with IDs such as `apigee/rhino-syntax` and ESLint's `no-undef`; see [JavaScript](javascript.md).
 
 Checks for unknown elements and attributes apply only to complete reviewed contexts. Some references are incomplete or contradictory. A clean result therefore does not prove that Apigee will accept or correctly execute the proxy.
 
@@ -135,7 +137,7 @@ Use VS Code settings or a workspace settings file:
 }
 ```
 
-Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation.
+Add a diagnostic ID to `ignore` to suppress it everywhere. Source links on diagnostics point to the relevant Google documentation. The settings of the JavaScript linter are described in [JavaScript](javascript.md#settings).
 
 ## Inline suppression
 
@@ -210,7 +212,7 @@ npx @peterschwps/apigee-tools path/to/apiproxy path/to/sharedflowbundle
 
 In GitHub Actions, run `npx --yes @peterschwps/apigee-tools apiproxy` after `actions/setup-node`. From a checkout of this repository, `npm ci && npm run build && node dist/cli.js path/to/bundles` runs the same command.
 
-Directories are searched recursively for XML under `apiproxy` and `sharedflowbundle`, skipping `node_modules` and `.git`; files given explicitly are always linted. Each finding is printed as `file:line:column: severity rule message`, followed by a summary on standard error. Use `--ignore AX110,AX101` like the `ignore` setting; inline `apigee-tools disable` comments also apply. `--version` prints the installed version.
+Directories are searched recursively for XML under `apiproxy` and `sharedflowbundle` and for JavaScript in their `resources/jsc`, skipping `node_modules` and `.git`; files given explicitly are always linted, `.js` files as JavaScript. Each finding is printed as `file:line:column: severity rule message`, followed by a summary on standard error. Use `--ignore AX110,AX101` like the `ignore` setting; inline `apigee-tools disable` comments also apply. `--version` prints the installed version.
 
 Use `--only AX112` to report only missing policy files listed in manifests, or `--only AX108,AX112` to include missing flow policy references. Both `--only` and `--ignore` accept comma-separated IDs or repeated options, ignoring case. IDs match exactly; `--ignore` and inline suppression take precedence. The summary and exit code reflect only the reported findings.
 
@@ -344,6 +346,6 @@ The flow of the local copy reads only files of the workspace: it needs no sign-i
 
 ## Scope and limitations
 
-The extension covers proxy and shared flow manifests, endpoints, flows, shared flows, and policy XML for Apigee X. FlowCallout references to deployed shared flows are not checked. Edge, hybrid-only features, XSLT resource contents, and arbitrary XML payload contents are excluded. Local resource, policy, and target endpoint references use saved bundle files. A RouteRule target matches a target endpoint's name attribute or its file name. Runtime variables, environment resources, and deployment behavior cannot be fully validated statically.
+The extension covers proxy and shared flow manifests, endpoints, flows, shared flows, policy XML, and the JavaScript in `resources/jsc` for Apigee X. FlowCallout references to deployed shared flows are not checked. Edge, hybrid-only features, XSLT resource contents, and arbitrary XML payload contents are excluded. Local resource, policy, and target endpoint references use saved bundle files. A RouteRule target matches a target endpoint's name attribute or its file name. Runtime variables, environment resources, and deployment behavior cannot be fully validated statically.
 
 The source inventory currently has 25 documented gaps. Fixtures checked only by this linter cannot establish the platform's actual behavior.

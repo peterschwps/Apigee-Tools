@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 const stageDirectory = path.join(root, '.cache', 'npm-package');
 const repository = 'https://github.com/peterschwps/Apigee-Tools';
 const expectedFiles =
-  /^(?:package\.json|README\.md|LICENSE|ThirdPartyNotices\.txt|dist\/cli\.js|data\/reviewed\/[a-z0-9-]+\.json)$/;
+  /^(?:package\.json|README\.md|LICENSE|ThirdPartyNotices\.txt|dist\/(?:cli|eslint)\.js|data\/reviewed\/[a-z0-9-]+\.json)$/;
 
 async function main(): Promise<void> {
   const [command] = process.argv.slice(2);
@@ -35,10 +35,12 @@ async function stage(): Promise<void> {
   ) as RootManifest;
   await rm(stageDirectory, { recursive: true, force: true });
   await mkdir(path.join(stageDirectory, 'dist'), { recursive: true });
-  await cp(
-    path.join(root, 'dist', 'cli.js'),
-    path.join(stageDirectory, 'dist', 'cli.js'),
-  );
+  for (const file of ['cli.js', 'eslint.js']) {
+    await cp(
+      path.join(root, 'dist', file),
+      path.join(stageDirectory, 'dist', file),
+    );
+  }
   await cp(
     path.join(root, 'data', 'reviewed'),
     path.join(stageDirectory, 'data', 'reviewed'),
@@ -57,14 +59,19 @@ async function stage(): Promise<void> {
     name: '@peterschwps/apigee-tools',
     version: manifest.version,
     description:
-      'Command-line linter for Apigee X proxy and shared flow bundle XML, based on reviewed Google documentation.',
+      'Command-line linter for Apigee X proxy and shared flow bundle XML, based on reviewed Google documentation, and for their JavaScript, checked against the Rhino engine of Apigee X.',
     license: manifest.license,
     keywords: [...manifest.keywords, 'cli', 'lint'],
     homepage: `${repository}#readme`,
     bugs: { url: `${repository}/issues` },
     repository: { type: 'git', url: `git+${repository}.git` },
     bin: { 'apigee-tools': 'dist/cli.js' },
-    files: ['dist/cli.js', 'data/reviewed', 'ThirdPartyNotices.txt'],
+    files: [
+      'dist/cli.js',
+      'dist/eslint.js',
+      'data/reviewed',
+      'ThirdPartyNotices.txt',
+    ],
     engines: { node: '>=20.1' },
     publishConfig: { access: 'public' },
   };

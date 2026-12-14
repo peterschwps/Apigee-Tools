@@ -14,6 +14,10 @@ const workspaceFiles: Record<string, string> = {
     '<FlowCallout name="FC-Typo" enabled="flase">\n  <SharedFlowBundle>shared</SharedFlowBundle>\n</FlowCallout>\n',
   'apiproxy/policies/FC-Disable.xml':
     '<FlowCallout name="FC-Disable">\n  <SharedFlowBundle>shared</SharedFlowBundle>\n  <Bogus/>\n</FlowCallout>\n',
+  'script/apiproxy/policies/JS-Total.xml':
+    '<Javascript name="JS-Total" timeLimit="200">\n  <ResourceURL>jsc://total.js</ResourceURL>\n</Javascript>\n',
+  'script/apiproxy/resources/jsc/total.js':
+    'let total = 1;\nprint(`total ${total}`);\n',
   'apiproxy/proxies/default.xml':
     '<ProxyEndpoint name="default">\n  <PreFlow>\n    <Request>\n      <Step>\n        <Name></Name>\n      </Step>\n    </Request>\n  </PreFlow>\n</ProxyEndpoint>\n',
 };
