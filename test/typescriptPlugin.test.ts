@@ -104,7 +104,14 @@ async function open(code: string, script = 'main.js'): Promise<Session> {
     },
   } as unknown as ts.server.PluginCreateInfo;
   const plugin = init({ typescript: ts }, () => serviceModule);
-  return { service: plugin.create(info), plugin, file, position, logs };
+  return {
+    service: plugin.create(info),
+    outer: info.languageService,
+    plugin,
+    file,
+    position,
+    logs,
+  } as Session;
 }
 
 /** Lists the completion names at the cursor. */
@@ -330,6 +337,46 @@ test('Apigee names cannot be renamed', async () => {
     hover?.displayParts?.map(part => part.text).join('') ?? '',
     /context: ApigeeContext/,
   );
+});
+
+test('suggestions and refactorings that Rhino cannot run are left out', async () => {
+  const session = await open(
+    "function Shape(name) {\n  this.name = name;\n}\nShape.prototype.describe = function () {\n  return 'Shape ' + this.|name;\n};\n",
+  );
+  const { service, file, position } = session;
+  const outer = (session as unknown as { outer: ts.LanguageService }).outer;
+  const codes = (list: readonly ts.Diagnostic[]) => list.map(item => item.code);
+  assert.ok(codes(outer.getSuggestionDiagnostics(file)).includes(80002));
+  assert.ok(!codes(service.getSuggestionDiagnostics(file)).includes(80002));
+
+  // The whole concatenation 'Shape ' + this.name
+  const range = { pos: position - 16, end: position + 4 };
+  const names = (list: readonly ts.ApplicableRefactorInfo[]) =>
+    list.map(item => item.name);
+  assert.ok(
+    names(outer.getApplicableRefactors(file, range, undefined)).includes(
+      'Convert to template string',
+    ),
+  );
+  const refactors = names(
+    service.getApplicableRefactors(file, range, undefined),
+  );
+  assert.ok(!refactors.includes('Convert to template string'));
+  assert.ok(refactors.includes('Extract Symbol'));
+});
+
+test('E4X shows no syntax errors, other mistakes do', async () => {
+  const e4x = await open(
+    'var id = order.@id;\nvar t = rss.yweather::condition;|\n',
+  );
+  assert.ok(
+    (
+      e4x as unknown as { outer: ts.LanguageService }
+    ).outer.getSyntacticDiagnostics(e4x.file).length,
+  );
+  assert.deepEqual(e4x.service.getSyntacticDiagnostics(e4x.file), []);
+  const broken = await open('var x = ;|\n');
+  assert.equal(broken.service.getSyntacticDiagnostics(broken.file).length, 1);
 });
 
 test('disabled settings leave scripts to the project', async () => {

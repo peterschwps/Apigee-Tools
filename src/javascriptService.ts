@@ -7,6 +7,7 @@ import { findBundleRoot } from './bundle';
 import {
   isBundleScript,
   policiesRunning,
+  rhinoOnlySyntax,
   type PolicyFile,
   type ScriptPolicy,
 } from './javascript';
@@ -78,6 +79,54 @@ const normalize = (file: string) => file.replace(/\\/g, '/');
 
 /** Writes text for a JSDoc comment. */
 const jsDoc = (text: string) => text.replace(/\*\//g, '*\\/');
+
+/**
+ * Suggestions whose fixes write syntax that Rhino lacks: ES modules (80001,
+ * 80005), classes (80002), and async functions (80006).
+ */
+const unsupportedSuggestions = new Set([80001, 80002, 80005, 80006]);
+
+/** Refactorings that write syntax Rhino lacks or modules. */
+const unsupportedRefactors = new Set([
+  'Convert export',
+  'Convert import',
+  'Convert parameters to destructured object',
+  'Convert to optional chain expression',
+  'Convert to template string',
+  'Move to a new file',
+  'Move to file',
+]);
+
+/** Leaves out suggestions to convert a script into syntax that Rhino lacks. */
+export function rhinoSuggestions<T extends { code: number }>(
+  diagnostics: readonly T[],
+): T[] {
+  return diagnostics.filter(
+    diagnostic => !unsupportedSuggestions.has(diagnostic.code),
+  );
+}
+
+/** Leaves out refactorings that write syntax Rhino lacks. */
+export function rhinoRefactors<T extends { name: string }>(
+  refactors: readonly T[],
+): T[] {
+  return refactors.filter(refactor => !unsupportedRefactors.has(refactor.name));
+}
+
+/**
+ * Leaves out syntax errors once the first one is E4X or for each…in, which
+ * Rhino runs; the linter reports that it cannot check such a script.
+ */
+export function rhinoSyntaxDiagnostics<
+  T extends { start?: number; file?: { text: string } },
+>(diagnostics: readonly T[]): T[] {
+  const [first] = [...diagnostics].sort(
+    (a, b) => (a.start ?? 0) - (b.start ?? 0),
+  );
+  return first?.file && rhinoOnlySyntax(first.file.text, first.start ?? 0)
+    ? []
+    : [...diagnostics];
+}
 
 /** Flow variables with their documentation and definitions. */
 class Variables {
@@ -195,9 +244,9 @@ function appliesTo(pattern: string, kind: string): boolean {
     .slice(0, pattern.indexOf('.{policy_name}'))
     .toLowerCase();
   if (!policyPrefixSet.has(before)) return true;
-  return (prefixesByPolicy[kind] ?? []).some(
-    prefix => prefix.toLowerCase() === before,
-  );
+  return (
+    Object.hasOwn(prefixesByPolicy, kind) ? prefixesByPolicy[kind] : []
+  ).some(prefix => prefix.toLowerCase() === before);
 }
 
 const childrenNamed = (node: XmlNode, name: string) =>
@@ -708,7 +757,9 @@ export class ScriptServices {
       const requestVariable = childrenNamed(policy.root!, 'Request')
         .map(request => attributeOf(request, 'variable')?.value)
         .find(Boolean);
-      for (const entry of documented.policies[policy.kind] ?? []) {
+      for (const entry of Object.hasOwn(documented.policies, policy.kind)
+        ? documented.policies[policy.kind]
+        : []) {
         if (entry.name.includes('{myRequest}') && !requestVariable) continue;
         const name = entry.name
           .replaceAll('{policy_name}', policy.name)

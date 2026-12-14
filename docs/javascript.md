@@ -83,7 +83,7 @@ The linter is [ESLint](https://eslint.org) with the globals of the JavaScript po
 
 Minified scripts, with lines of 1,000 characters or more, only get the `apigee/rhino-*` rules: findings in a minified library cannot be fixed in place, but syntax that Rhino lacks still fails the deployment. Directives for rules of other ESLint setups, such as `/* eslint require-jsdoc: 0 */`, are ignored.
 
-Scripts with E4X syntax, such as XML literals like `<a/>`, `order.@id`, `ns::name`, `order..item`, or `default xml namespace`, or with `for each…in` loops run in Rhino, but ESLint cannot parse them; such a script gets one `parse-error` warning and no other findings.
+Scripts with E4X syntax, such as XML literals like `<a/>`, `order.@id`, `ns::name`, `order..item`, or `default xml namespace`, or with `for each…in` loops run in Rhino, but ESLint cannot parse them; such a script gets one `parse-error` warning and no other findings. VS Code's JavaScript service shows no syntax errors for it either.
 
 ## Settings
 
@@ -114,7 +114,7 @@ In VS Code, scripts in `resources/jsc` get completions, hovers, signature help, 
 - Functions of the `IncludeURL` libraries of these policies, with Go to Definition into the library.
 - ES5 and the later built-ins that Rhino has in every `languageVersion`, such as `Array.prototype.find` and `String.prototype.padStart`.
 
-Globals that Apigee lacks, such as `console`, `Map`, and `Promise`, and keywords such as `class` and `async` are not offered; `let` only when all policies that run the script use `VERSION_1_7` or later. Names that Apigee or Rhino provide cannot be renamed. The descriptions of flow variables paraphrase Google's Apigee documentation, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and link to it.
+Globals that Apigee lacks, such as `console`, `Map`, and `Promise`, and keywords such as `class` and `async` are not offered; `let` only when all policies that run the script use `VERSION_1_7` or later. Names that Apigee or Rhino provide cannot be renamed. VS Code's suggestions and refactorings that would write classes, async functions, ES modules, template strings, optional chains, or destructured parameters are not offered in scripts, because Rhino cannot run them. The descriptions of flow variables paraphrase Google's Apigee documentation, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and link to it.
 
 The plugin works with the TypeScript version that VS Code ships and with workspace versions up to TypeScript 6. The TypeScript 7 language server, which `js/ts.experimental.useTsgo` turns on, loads no plugins, so it offers no Apigee completions.
 

@@ -34,6 +34,15 @@ const direct = [
   'provideInlayHints',
 ] as const satisfies ReadonlyArray<keyof ts.LanguageService>;
 
+/** Results of tsserver's project that scripts get without what Rhino lacks. */
+const filtered = {
+  getSyntacticDiagnostics: 'rhinoSyntaxDiagnostics',
+  getSuggestionDiagnostics: 'rhinoSuggestions',
+  getApplicableRefactors: 'rhinoRefactors',
+} as const satisfies Partial<
+  Record<keyof ts.LanguageService, keyof ServiceModule>
+>;
+
 /**
  * Loads the script services on the first script of a bundle; a separate file
  * keeps tsserver's start fast in other projects.
@@ -128,6 +137,26 @@ export default function init(
             ...rest,
           );
         });
+      }
+      for (const [name, filter] of Object.entries(filtered)) {
+        proxy[name] = (fileName: string, ...rest: unknown[]) => {
+          const result = (
+            outer[name as keyof ts.LanguageService] as Function
+          ).call(outer, fileName, ...rest);
+          if (settings.enabled === false || !isBundleScript(fileName)) {
+            return result;
+          }
+          try {
+            return (load()[filter] as (items: unknown[]) => unknown)(result);
+          } catch (error) {
+            projectService.logger.info(
+              `Apigee Tools: ${name} for ${fileName} kept the project's result: ${
+                error instanceof Error ? error.stack : String(error)
+              }`,
+            );
+            return result;
+          }
+        };
       }
       return proxy as unknown as ts.LanguageService;
     },
