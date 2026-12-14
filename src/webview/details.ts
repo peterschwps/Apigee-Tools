@@ -2,6 +2,7 @@
 // environment, their errors and warnings in full, and its bundle in the
 // workspace.
 import { html, nothing } from 'lit';
+import { resizable, type ColumnWidths } from './columns';
 import type { Cell, LocalBundle, Row } from '../protocol';
 import {
   comparisons,
@@ -35,7 +36,12 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['second', 1_000],
 ];
 
-export function details(snapshot: Loaded, row: Row, actions: Actions) {
+export function details(
+  snapshot: Loaded,
+  row: Row,
+  actions: Actions,
+  columns: ColumnWidths,
+) {
   const deployments = snapshot.overview.environments.map(
     ({ name }) => [name, row.cells[name]] as const,
   );
@@ -47,6 +53,10 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
   );
   const proxy = row.kind === 'apis';
   const type = proxy ? proxyType(row) : undefined;
+  const count = proxy ? 6 : 5;
+  const widths = resizable(`details-${count}`, count, columns, saved =>
+    actions.setView({ columns: saved }),
+  );
   return html`
     <div class="page">
       <header class="details-head">
@@ -79,16 +89,16 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
             <a
               class="icon-button"
               href=${consoleUrl(snapshot.overview.projectId, row)}
-              data-tooltip="Open in the Apigee console"
-              aria-label="Open in the Apigee console"
+              data-tooltip="Open in Apigee Console"
+              aria-label="Open in Apigee Console"
               ><vscode-icon name="link-external"></vscode-icon
             ></a>
             ${
               bundles?.length === 1
                 ? html`<button
                     class="icon-button"
-                    data-tooltip="Open the local bundle"
-                    aria-label="Open the local bundle"
+                    data-tooltip="Open Local Bundle"
+                    aria-label="Open Local Bundle"
                     @click=${() =>
                       actions.send({
                         type: 'openBundle',
@@ -117,14 +127,29 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
       <section class="card">
         <div class="card-head"><h3>Deployments</h3></div>
         <div class="table-scroll">
-          <table class="deployments">
+          <table class="deployments resizable ${widths.sized ? 'sized' : ''}">
+            ${widths.colgroup}
             <thead>
               <tr>
-                <th scope="col">Environment</th>
-                <th scope="col" class="icon-cell">Status</th>
-                <th scope="col" class="revision">Revision</th>
-                <th scope="col" class="fit">Deployed</th>
-                ${proxy ? html`<th scope="col" class="fit">Base Path</th>` : nothing}
+                <th scope="col">
+                  Environment ${widths.handle(0, 'Environment')}
+                </th>
+                <th scope="col" class="icon-cell">
+                  Status ${widths.handle(1, 'Status')}
+                </th>
+                <th scope="col" class="revision">
+                  Revision ${widths.handle(2, 'Revision')}
+                </th>
+                <th scope="col" class="fit">
+                  Deployed ${widths.handle(3, 'Deployed')}
+                </th>
+                ${
+                  proxy
+                    ? html`<th scope="col" class="fit">
+                        Base Path ${widths.handle(4, 'Base Path')}
+                      </th>`
+                    : nothing
+                }
                 <th scope="col" class="icon-cell">Workspace</th>
               </tr>
             </thead>
@@ -161,15 +186,15 @@ export function details(snapshot: Loaded, row: Row, actions: Actions) {
 
 /** The paths of the bundles of this name in the workspace. */
 function local(bundles: LocalBundle[] | undefined) {
-  if (!bundles) return html`<p class="muted">Scanning the workspace…</p>`;
-  if (!bundles.length) return html`<p class="muted">Not in this workspace</p>`;
+  if (!bundles) return html`<p class="muted">Scanning workspace…</p>`;
+  if (!bundles.length) return html`<p class="muted">Not in the workspace.</p>`;
   return html`
     ${bundles.map(bundle => html`<p class="path">${bundle.path}</p>`)}
     ${
       bundles.length > 1
         ? html`<div class="finding">
-            ${statusIcon(comparisons.unknown)} Name used by several bundles, not
-            compared
+            ${statusIcon(comparisons.unknown)} Not compared: several bundles
+            share this name
           </div>`
         : nothing
     }
@@ -211,7 +236,7 @@ function proxyType(row: Row): string | undefined {
 function messages(problems: (readonly [string, Cell])[]) {
   return html`
     <section class="card">
-      <div class="card-head"><h3>Errors and Warnings</h3></div>
+      <div class="card-head"><h3>Problems</h3></div>
       <ul class="problems">
         ${problems.map(([environment, cell]) => {
           const status = statuses[statusOf(cell)];

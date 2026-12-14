@@ -250,16 +250,10 @@ export function buildGraph(
   for (const node of nodes.values()) {
     if (node.column === 'products' && node.product) {
       if (!incoming.has(node.id)) {
-        node.findings.push({
-          tone: 'info',
-          text: 'No API keys are associated with this product',
-        });
+        node.findings.push({ tone: 'info', text: 'No API keys' });
       }
       if (!outgoing.has(node.id)) {
-        node.findings.push({
-          tone: 'info',
-          text: 'This product lists no API proxies',
-        });
+        node.findings.push({ tone: 'info', text: 'No API proxies' });
       }
     }
     if (
@@ -268,15 +262,22 @@ export function buildGraph(
       data.products &&
       !incoming.has(node.id)
     ) {
-      node.findings.push({ tone: 'info', text: 'No API products linked' });
+      node.findings.push({ tone: 'info', text: 'No API products' });
     }
   }
   return { nodes, edges, outgoing, incoming };
 }
 
-/** Returns the nodes whose name, email, attributes, or key hints contain a text. */
+/**
+ * Returns the nodes whose name, email, attributes, or key hints contain a
+ * text, ignoring case. An attribute's value may be quoted, as in
+ * description="A test".
+ */
 export function search(graph: Graph, query: string): string[] {
-  const text = query.trim().toLowerCase();
+  const text = query
+    .trim()
+    .replace(/^([^=]+=)(["'])(.*)\2$/, '$1$3')
+    .toLowerCase();
   if (!text) return [];
   return [...graph.nodes.values()]
     .filter(node => node.terms.some(term => term.includes(text)))
@@ -439,9 +440,7 @@ function appState(
   const revoked = app.status === 'revoked';
   const findings: Finding[] = [
     ...(revoked ? [{ tone: 'error' as const, text: 'App revoked' }] : []),
-    ...(keys.length
-      ? []
-      : [{ tone: 'info' as const, text: 'Has no API keys' }]),
+    ...(keys.length ? [] : [{ tone: 'info' as const, text: 'No API keys' }]),
     ...keys.flatMap((key, index) =>
       key.findings.map((finding): Finding => ({
         tone: replaced[index] ? 'info' : finding.tone,

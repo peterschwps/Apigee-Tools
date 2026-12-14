@@ -165,19 +165,16 @@ const keystore = {
   reference: 'payments-keystore',
   aliases: { 'payments-client': 365, 'payments-client-expiring': 14 },
 };
-const maps: Record<string, Record<string, Record<string, string>>> = {
-  eval: {
-    'shop-settings': {
-      'feature.new-checkout': 'true',
-      'orders.max-items': '50',
-    },
-  },
-  test: {
-    'shop-settings': {
-      'feature.new-checkout': 'false',
-      'orders.max-items': '20',
-    },
-  },
+
+/**
+ * A key value map of the sample, in keyvaluemaps.json of an environment or
+ * of tests/shop, where `apiProxy` makes it a map of that proxy.
+ */
+type MapFixture = {
+  name: string;
+  maskedValues?: boolean;
+  apiProxy?: string;
+  entries: { name: string; value: string }[];
 };
 const revokedApp = 'mobile-app';
 
@@ -536,13 +533,25 @@ export function testOrg(context: Context) {
         );
       }
     }
-    for (const [map, entries] of Object.entries(maps[environment] ?? {})) {
-      await create(`${base}/keyvaluemaps`, { name: map, encrypted: true });
-      for (const [name, value] of Object.entries(entries)) {
-        await create(`${base}/keyvaluemaps/${encode(map)}/entries`, {
-          name,
-          value,
-        });
+    await createMaps(
+      base,
+      await readJson<MapFixture[]>(path.join(folder, 'keyvaluemaps.json')),
+    );
+  }
+
+  /**
+   * Creates key value maps and their entries. Existing ones keep their
+   * values, as everything that populate creates.
+   */
+  async function createMaps(base: string, maps: MapFixture[]) {
+    for (const { name, maskedValues, entries } of maps) {
+      await create(`${base}/keyvaluemaps`, {
+        name,
+        encrypted: true,
+        ...(maskedValues && { maskedValues }),
+      });
+      for (const entry of entries) {
+        await create(`${base}/keyvaluemaps/${encode(name)}/entries`, entry);
       }
     }
   }
@@ -633,6 +642,19 @@ export function testOrg(context: Context) {
   async function consumers(project: string): Promise<void> {
     const base = `/organizations/${encode(project)}`;
     const folder = path.join(sample, 'tests', 'shop');
+
+    // Maps of the organization, and of proxies, which exist by now
+    const maps = await readJson<MapFixture[]>(
+      path.join(folder, 'keyvaluemaps.json'),
+    );
+    await createMaps(
+      base,
+      maps.filter(map => !map.apiProxy),
+    );
+    for (const map of maps.filter(item => item.apiProxy)) {
+      await createMaps(`${base}/apis/${encode(map.apiProxy ?? '')}`, [map]);
+    }
+
     const products = await readJson<object[]>(
       path.join(folder, 'products.json'),
     );

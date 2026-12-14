@@ -1,6 +1,6 @@
 # Apigee Tools
 
-Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a read-only [dashboard](#dashboard) of an Apigee organization's deployments. The current alpha is for feedback; it does not replace deployment validation.
+Apigee Tools provides XML diagnostics, context-aware completion, and [navigation](#navigation) in VS Code, and a [dashboard](#dashboard) of an Apigee organization's deployments and key value maps. The current alpha is for feedback; it does not replace deployment validation.
 
 ## Getting started
 
@@ -247,14 +247,14 @@ The dashboard shows what is deployed in an Apigee X organization next to the bun
 
 - The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) where the extension runs: on your computer, or on the remote host, in WSL, or in the container when you work remotely.
 - A sign-in with `gcloud auth login`. Without one, the dashboard offers a button that runs the command in a terminal.
-- A role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`).
+- A role that can read Apigee, such as Apigee Read-only Admin (`roles/apigee.readOnlyAdmin`). Changing key value maps needs a role such as Apigee Environment Admin (`roles/apigee.environmentAdmin`) or API Admin (`roles/apigee.apiAdminV2`).
 
 The dashboard selects the organization you chose last in this workspace, otherwise the project of your GCloud configuration, otherwise the first organization the account can access. If the account may not list organizations, the GCloud project comes first. The header switches between organizations and filters the environments.
 
 ### Overview and deployments
 
 - **Overview** counts environments, API proxies, shared flows, deployments, and problems. It lists the failed deployments and warnings with their messages; a name opens the details.
-- **Deployments** lists the API proxies and the shared flows of the environment chosen at the top, each in a tab that counts the rows shown. Icons show the status of each deployment (Ready, Warnings, Failed, Deploying, Unknown, or Not deployed) and how it compares with the workspace (Same, Differs, Not compared, or Not in workspace). Hovering over an icon names it. Filter by name above the table, and by status or workspace with the filter icon in their column header. The Name header sorts ascending or descending, and a name opens the details of the proxy or shared flow.
+- **Deployments** lists the API proxies and the shared flows of the environment chosen at the top, each in a tab that counts the rows shown. Icons show the status of each deployment (Ready, Warnings, Failed, Deploying, Unknown, or Not Deployed) and how it compares with the workspace (Same, Differs, Not Compared, or Not in Workspace). Hovering over an icon names it. Filter by name in the search field above the table. The filter icon at its end opens a menu with the columns on the left and their states on the right; a click turns a state on or off and leaves the menu open. Each filter that is set shows below the search field, where its × removes it. The Name header sorts ascending or descending, and a name opens the details of the proxy or shared flow. In this table, the deployments of the details, the entries of a key value map, and the custom attributes in Relationships, dragging the right edge of a column header changes the width of that column and its right neighbor; a double-click fits the column to its content. No column gets narrower than its header, and the widths are kept as shares of the table, so they follow the width of the window.
 - **Details** show the deployments of a proxy or shared flow in every environment with status, revision, deployment time, base paths, and the comparison with the workspace, followed by their errors and warnings in full. The header names the proxy type, Standard or Extensible, which sets the price of a call under pay-as-you-go, and the path of its bundle in the workspace; its buttons show it in Relationships and open the Apigee console and the local bundle.
 - **Warnings:** the deployment is ready, but Apigee reports a base path conflict: another environment in the same environment group serves the same base path, and Apigee routes the requests for it to only one environment. Give the proxies different base paths, or attach the environments to different groups.
 - **Unknown:** the status was not checked; a notice above the tabs says why. Opening the details checks it.
@@ -278,13 +278,40 @@ The tab follows the environment chosen at the top. Proxies and shared flows show
 
 Choose a node to see only its chain: everything it uses and everything that uses it. A panel shows its details, its neighbors, and what keeps the chain from working; for an app, also its API keys. To keep a chain in view while you look at its nodes, right-click a node and choose **Pin**: choosing other nodes then changes only the panel, until **Unpin** in the menu of the pinned node or **Show All**. **Show All** shows everything again, and so does Escape in the graph while no chain is pinned; without a choice, the panel lists the findings of all columns. Each column is one Tab stop: the up and down arrows move within it, the left and right arrows to a connected node. In the details of a proxy or shared flow, **Show in Relationships** opens its chain.
 
-Search by name, email, attribute as `name=value`, such as `tier=gold`, or the last characters of an API key, which finds its app. If nothing matches, Enter looks up the text as a full API key and chooses its app. The details of an app list its keys by their last four characters, each with its state and a button that copies the full key.
+Search by name, email, attribute as `name=value`, such as `tier=gold` or `description="A test"`, ignoring case, or the last characters of an API key, which finds its app. If nothing matches, Enter looks up the text as a full API key and chooses its app. The details of an app list its keys by their last four characters, each with its state and a button that copies the full key.
 
 A dashed line in the warning color leads from an app to an API product that its keys wait for approval of, a dotted line in the error color to one that no working key of the app may use. For a chosen chain or a search, plain dashed lines lead from its proxies to the shared flows of the environment's flow hooks.
 
 - Each column shows all nodes in the current view. Search or choose a node to narrow the graph.
 - Shared flow calls come from the FlowCallout policies of the deployed revisions. Names set through variables are not resolved, and a FlowCallout counts even when no step runs it.
-- Apigee lists at most 1,000 developers; app owners beyond them show without name or status.
+
+### Key value maps
+
+**KVMs** lists the key value maps of the environment chosen at the top, of the organization, and of API proxies in a tree whose sections collapse; the maps of API proxies come last, as they take a request per proxy. A lock marks maps that mask their values. The chosen map lists its entries with an icon for the format of each value and the value on one line. Filter them by name or value in the search field, and by format with the filter icon at its end.
+
+The format is recognized from the value: JSON, a key set (JWKS), XML, a certificate, a public or private key, other PEM blocks, a JWT, a URL, a comma-separated list, a number, a boolean, or text. A warning marks invalid JSON, a PEM block with broken line breaks, and a certificate that expires within 30 days; an error marks an expired certificate. Hovering over the format icon names it and adds details, such as the number of list items or a certificate's subject and end date.
+
+A map created with masked values never returns them: its entries show dots and cannot be opened. **Replace Value** in the context menu of an entry opens an empty editor, and **Update Value** replaces the value.
+
+**Editing:** a name opens the value in an editor beside the dashboard; JSON and XML open formatted, unless `apigeeTools.formatKVMValues` is off. **Format Value** in the editor's title bar formats them again after a paste; only the whitespace between tokens and tags changes, so numbers and strings stay exactly as written.
+
+**Updating:** saving, also when VS Code saves automatically, only keeps the change: the tab marks it with **M**, and nothing reaches Apigee yet. **Update Value** in the editor's title bar writes it to Apigee, and **Show Changes** beside it compares it with the value in Apigee. Closing the editor of a change asks whether to update the value, show the changes, or discard it; **Cancel** opens the editor again. A change that is not updated when VS Code quits is discarded. Before a value is written:
+
+- JSON and XML are written without the whitespace between tokens and tags; XML that declares `xml:space="preserve"` stays as it is.
+- PEM blocks are written without indentation, and line breaks at the end of any value are removed.
+- Invalid JSON cannot be saved, and neither can invalid XML that declares itself as XML or was XML before. Other markup, such as HTML, counts as text.
+- A value above 10 KB cannot be saved.
+- If the value changed in Apigee since you opened it, VS Code asks before replacing it.
+
+**New Entry** asks for a key and opens an empty editor; **Update Value** creates the entry. Keys use letters, digits, spaces, and `_ - . $`, and never a slash, since Apigee cannot read such entries back. **New Map**, the + that appears when you hover over a section of the tree, or in the section's context menu, creates a map in that section: in the environment, in the organization, or for an API proxy that you choose, with values shown or masked. Right-click an entry for **Open** and **Delete**, or a map in the tree for **Compare**, **Export**, **Import**, and **Delete**; deleting always asks first. Updating a value in an environment listed in `apigeeTools.protectedEnvironments` asks as well, and so does importing; maps of the organization and of API proxies ask as soon as any environment is listed, since they apply to every environment.
+
+**Compare** shows a map of an environment beside the map of the same name in another environment: whether each entry is the same there, differs, is missing, or exists only there. The icon of a difference opens both values side by side, formatted. Right-click an entry to copy it to the other environment or from it; copying asks first.
+
+**Missing keys:** a key that a KeyValueMapOperations policy of a bundle in your workspace reads, while the bundle is deployed in the environment, but that the map lacks, shows as a row with a warning; its tooltip names the proxy and policy, and clicking it creates the entry. Keys named through variables are not resolved. Proxies cache values, 300 seconds unless `ExpiryTimeInSecs` says otherwise, so they see a change only once their cache expires.
+
+**Certificates and tokens:** in the editor, hovering over a certificate shows its subject, issuer, and validity, over a key its type and size, over the header, payload, or signature of a JWT that part decoded, each part in its own color, and over a JWKS its keys. A comma-separated list shows each item in its own color and wraps long lines; its commas stay as they are, and empty or repeated items get a warning. A PEM block whose line breaks or headers broke, for example when it was pasted into a single-line field, gets a warning whose quick fix **Repair PEM** restores the standard layout.
+
+**Export** saves a map as apigeecli exports it, `{"keyValueEntries": [...]}`; values of masked maps cannot be exported. **Import** reads such a file, or a list of `{"name", "value"}`, and lists the new and changed entries to choose from before writing them.
 
 ### Settings
 
@@ -292,6 +319,8 @@ A dashed line in the warning color leads from an app to an API product that its 
 | --- | --- |
 | `apigeeTools.gcloudPath` | Optional path to the CLI executable: `gcloud.cmd` on Windows, `gcloud` on macOS/Linux. Leave empty to detect it on the extension host's `PATH`.  |
 | `apigeeTools.gcloudConfiguration` | A named GCloud configuration, such as one per customer, instead of the active one. |
+| `apigeeTools.formatKVMValues` | Whether key value map entries with JSON or XML open formatted. |
+| `apigeeTools.protectedEnvironments` | Environments, such as `prod`, in which updating or importing key value map entries asks first. |
 
 The dashboard and sign-in action resolve the CLI from `PATH` unless an explicit path is set. Restart VS Code after changing `PATH`. In WSL, SSH, or Dev Containers, the CLI must be available where the extension runs.
 
@@ -299,11 +328,13 @@ Organizations with data residency work when GCloud uses their regional endpoint 
 
 ### Data and access
 
-The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard only reads; it never deploys, undeploys, or changes anything.
+The dashboard runs `gcloud config list` and `gcloud auth print-access-token`, without prompts. The access token stays in memory, is never written to disk or shown, and is sent only to the Apigee API at `apigee.googleapis.com` or a regional Apigee endpoint. The dashboard never deploys or undeploys. It changes only key value maps, and only when you update, delete, copy, or import an entry, or create or delete a map.
 
 Data loads when you open the dashboard, also when VS Code restores it after a restart, when you refresh it, or when you switch the organization. The status of the deployments and their comparison with the workspace load for the environment chosen at the top; another environment loads its own when you choose it, and what has loaded stays until you refresh. The details of a proxy or shared flow check its status in the other environments. A network failure or an exhausted quota stops the remaining checks, and a notice says so. Notes above the tabs close with their × button and stay hidden until you close the dashboard; a note whose text changes shows again.
 
-The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads at most 200 revisions per load, recent deployments first, and each revision once per session; a notice says when a refresh reads more. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
+The Relationships tab loads its data the first time it opens, and with every load after that: API products, developers, app groups, apps with their API keys, flow hooks, and the deployed revisions, whose FlowCallout policies name the shared flows they call. It downloads each revision once per session. Consumer secrets are discarded on arrival. Full API keys stay in the memory of the extension: the tab receives only their last four characters, and copying a key or looking one up happens in the extension, without a request to the API. The search text is not saved.
+
+The KVMs tab reads the key value maps of the chosen environment, of the organization, and of every API proxy when it opens, and the entries of each map; the maps of API proxies take a request per proxy, so they come last. The values that a comparison reads stay in the memory of the extension. The missing keys come from the policies of the bundles in your workspace, without a request to the API.
 
 In Restricted Mode, linting and the flow of local bundles keep working, and the dashboard asks for a trusted workspace.
 

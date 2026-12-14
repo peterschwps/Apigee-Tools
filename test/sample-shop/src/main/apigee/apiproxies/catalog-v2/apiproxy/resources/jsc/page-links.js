@@ -4,7 +4,7 @@ var pageSizeLimit = 100;
 var page = parseInt(context.getVariable('paging.page'), 10) || 1;
 var pageSize = Math.min(
   parseInt(context.getVariable('paging.pageSize'), 10) || 20,
-  pageSizeLimit
+  pageSizeLimit,
 );
 
 // The backend reports the number of matching products in "total"
@@ -24,8 +24,16 @@ var path =
 
 function pageLink(number, relation) {
   return (
-    '<' + path + query + 'page=' + number + '&pageSize=' + pageSize +
-    '>; rel="' + relation + '"'
+    '<' +
+    path +
+    query +
+    'page=' +
+    number +
+    '&pageSize=' +
+    pageSize +
+    '>; rel="' +
+    relation +
+    '"'
   );
 }
 

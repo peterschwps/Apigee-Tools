@@ -19,6 +19,8 @@ import {
   type ApigeeClient,
 } from './apigee';
 import { registerFlowPanel, type Deployment } from './flowPanel';
+import { registerKvmFiles } from './kvmFiles';
+import { kvmTab } from './kvmTab';
 import {
   gcloudCommand,
   gcloudConfig,
@@ -79,9 +81,6 @@ type Session = {
 const viewType = 'apigeeTools.dashboard';
 const revisionScheme = 'apigee-revision';
 const organizationKey = 'apigeeTools.organization';
-
-// Revisions downloaded per load to find the shared flows they call
-const revisionLimit = 200;
 
 // Revisions whose files stay in memory for the comparison editors
 const keptRevisions = 10;
@@ -167,13 +166,39 @@ export function registerDashboard(
     signIn,
   });
 
+  // Entries of key value maps open as documents that update Apigee, beside
+  // the dashboard
+  const kvmFiles = registerKvmFiles(context, {
+    client: async () => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base);
+    },
+  });
+  const kvm = kvmTab({
+    context,
+    snapshot: () => snapshot,
+    scanWorkspace: host.scanWorkspace,
+    client: async (signal, concurrency) => {
+      const current = (session ??= await startSession());
+      return apigeeClient(current.tokens, current.base, {
+        signal,
+        concurrency,
+      });
+    },
+    send,
+    column: () =>
+      panel?.viewColumn ? panel.viewColumn + 1 : vscode.ViewColumn.Beside,
+    files: kvmFiles,
+    log: host.log,
+  });
+
   const statusItem = vscode.window.createStatusBarItem(
     viewType,
     vscode.StatusBarAlignment.Left,
   );
   statusItem.name = 'Apigee Tools Dashboard';
   statusItem.text = '$(dashboard) Apigee';
-  statusItem.tooltip = 'Open the Apigee Tools dashboard';
+  statusItem.tooltip = 'Open Dashboard';
   statusItem.command = 'apigeeTools.openDashboard';
 
   // Show the entry only where it is useful: in workspaces with bundles
@@ -230,6 +255,105 @@ export function registerDashboard(
     ),
     vscode.commands.registerCommand('apigeeTools.unpin', () =>
       send({ type: 'pin', node: '' }),
+    ),
+  );
+
+  // Open and Delete Entry in the context menu of an entry of a key value map;
+  // the tab checks the map and the entry, which come from the webview
+  const entryCommand =
+    (type: 'kvmOpen' | 'kvmDelete') =>
+    async (target?: {
+      organization?: unknown;
+      map?: unknown;
+      entry?: unknown;
+    }) => {
+      const { organization, map, entry } = target ?? {};
+      if (
+        typeof organization === 'string' &&
+        typeof map === 'string' &&
+        typeof entry === 'string'
+      ) {
+        await kvm.handle({ type, organization, map, entry });
+      }
+    };
+  // Copy to and from the compared environment, in the same context menu
+  const copyCommand =
+    (to: 'there' | 'here') =>
+    async (target?: {
+      organization?: unknown;
+      map?: unknown;
+      entry?: unknown;
+    }) => {
+      const { organization, map, entry } = target ?? {};
+      if (
+        typeof organization === 'string' &&
+        typeof map === 'string' &&
+        typeof entry === 'string'
+      ) {
+        await kvm.handle({ type: 'kvmCopy', organization, map, entry, to });
+      }
+    };
+  // Compare, Export, Import, and Delete in the context menu of a map
+  const mapCommand =
+    (type: 'kvmCompare' | 'kvmExport' | 'kvmImport' | 'kvmDeleteMap') =>
+    async (target?: { organization?: unknown; map?: unknown }) => {
+      const { organization, map } = target ?? {};
+      if (typeof organization === 'string' && typeof map === 'string') {
+        await kvm.handle({ type, organization, map });
+      }
+    };
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'apigeeTools.newKvmMap',
+      async (target?: { organization?: unknown; kvmScope?: unknown }) => {
+        const { organization, kvmScope } = target ?? {};
+        if (typeof organization === 'string') {
+          await kvm.handle({
+            type: 'kvmNewMap',
+            organization,
+            ...(typeof kvmScope === 'string' && {
+              scope: kvmScope as 'environment',
+            }),
+          });
+        }
+      },
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.compareKvmMap',
+      mapCommand('kvmCompare'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.exportKvmMap',
+      mapCommand('kvmExport'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.importKvmMap',
+      mapCommand('kvmImport'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.deleteKvmMap',
+      mapCommand('kvmDeleteMap'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.openKvmEntry',
+      entryCommand('kvmOpen'),
+    ),
+    // Opening an entry of a masked map replaces its value
+    vscode.commands.registerCommand(
+      'apigeeTools.replaceKvmEntry',
+      entryCommand('kvmOpen'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.deleteKvmEntry',
+      entryCommand('kvmDelete'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.copyKvmEntryThere',
+      copyCommand('there'),
+    ),
+    vscode.commands.registerCommand(
+      'apigeeTools.copyKvmEntryHere',
+      copyCommand('here'),
     ),
   );
 
@@ -315,6 +439,7 @@ export function registerDashboard(
       relationshipsWanted = false;
       relationships = undefined;
       keyOwners = new Map();
+      kvm.reset();
       panel = undefined;
       ready = false;
       picked = undefined;
@@ -336,6 +461,7 @@ export function registerDashboard(
         selectedEnvironment = message.environment ?? selectedEnvironment;
         post();
         postRelationships();
+        kvm.post();
         if (
           snapshot.trusted &&
           snapshot.requested &&
@@ -366,6 +492,7 @@ export function registerDashboard(
             overview: undefined,
             rows: undefined,
           };
+          kvm.reset();
           await load();
         }
         break;
@@ -465,7 +592,7 @@ export function registerDashboard(
           }
         } catch (error) {
           void vscode.window.showErrorMessage(
-            `Opening ${bundle?.name} failed: ${messageOf(error)}`,
+            `Could not open ${bundle?.name}: ${messageOf(error)}`,
           );
         }
         break;
@@ -481,6 +608,20 @@ export function registerDashboard(
         break;
       case 'trust':
         await vscode.commands.executeCommand('workbench.trust.manage');
+        break;
+      case 'kvm':
+      case 'kvmSelect':
+      case 'kvmOpen':
+      case 'kvmNewEntry':
+      case 'kvmDelete':
+      case 'kvmNewMap':
+      case 'kvmDeleteMap':
+      case 'kvmCompare':
+      case 'kvmDiff':
+      case 'kvmCopy':
+      case 'kvmExport':
+      case 'kvmImport':
+        await kvm.handle(message);
         break;
     }
   }
@@ -598,7 +739,7 @@ export function registerDashboard(
       if (ambiguous.length) {
         notes.push({
           tone: 'warning',
-          text: `Several bundles in the workspace are named ${ambiguous.map(row => `"${row.name}"`).join(', ')}, so they are not compared. Exclude the extra copies with apigeeTools.exclude.`,
+          text: `Several bundles in the workspace are named ${ambiguous.map(row => row.name).join(', ')}, so they are not compared. Exclude the extra copies with apigeeTools.exclude.`,
         });
       }
       snapshot = {
@@ -610,6 +751,7 @@ export function registerDashboard(
       post();
       // Started before any await, so that the tab cannot start a second load
       const relating = relationshipsWanted ? loadRelationships() : undefined;
+      kvm.reload();
 
       // Only an organization chosen in the selector that loaded is remembered
       if (organization === picked) {
@@ -716,7 +858,7 @@ export function registerDashboard(
         if (!controller.signal.aborted) {
           notes.push({
             tone: 'warning',
-            text: `Loading environment "${environment}" failed: ${messageOf(error)}`,
+            text: `The deployments of ${environment} could not be read: ${messageOf(error)}`,
           });
         }
       } finally {
@@ -805,7 +947,7 @@ export function registerDashboard(
     if (stopped) {
       notes.push({
         tone: 'warning',
-        text: `Status checks stopped: ${stopped.message} ${stopped.hint ?? ''}`.trim(),
+        text: `Checking the statuses stopped: ${stopped.message} ${stopped.hint ?? ''}`.trim(),
       });
     } else if (failed) {
       const hint =
@@ -814,7 +956,7 @@ export function registerDashboard(
           : '';
       notes.push({
         tone: 'warning',
-        text: `Status could not be checked for ${failed} deployments: ${messageOf(firstFailure)}${hint}`.trim(),
+        text: `The status of ${failed} ${failed === 1 ? 'deployment' : 'deployments'} could not be checked: ${messageOf(firstFailure)}${hint}`.trim(),
       });
     }
   }
@@ -856,7 +998,7 @@ export function registerDashboard(
             );
             notes.push({
               tone: 'warning',
-              text: `Status of "${name}" in ${environment} could not be checked: ${messageOf(error)}`,
+              text: `The status of ${name} in ${environment} could not be checked: ${messageOf(error)}`,
             });
           }
         }),
@@ -912,14 +1054,11 @@ export function registerDashboard(
           controller.abort();
           return undefined;
         }
-        host.log.warn(
-          `Reading ${what.toLowerCase()} failed:`,
-          messageOf(error),
-        );
+        host.log.warn(`Reading the ${what} failed:`, messageOf(error));
         const hint = error instanceof ApigeeError ? (error.hint ?? '') : '';
         notes.push({
           tone: 'warning',
-          text: `${what} could not be read: ${messageOf(error)} ${hint}`.trim(),
+          text: `The ${what} could not be read: ${messageOf(error)} ${hint}`.trim(),
         });
         return undefined;
       }
@@ -932,10 +1071,10 @@ export function registerDashboard(
       });
       const [products, developers, apps, hooks] = await Promise.all([
         settle('API products', client.products(organization)),
-        settle('Developers', client.developers(organization)),
-        settle('Apps', client.apps(organization)),
+        settle('developers', client.developers(organization)),
+        settle('apps', client.apps(organization)),
         settle(
-          'Flow hooks',
+          'flow hooks',
           loadFlowHooks(
             client,
             organization,
@@ -945,15 +1084,9 @@ export function registerDashboard(
       ]);
       // Organizations without app groups never read them
       const appGroups = apps?.some(app => app.appGroup)
-        ? await settle('App groups', client.appGroups(organization))
+        ? await settle('app groups', client.appGroups(organization))
         : undefined;
       if (relationshipsLoading !== controller) return;
-      if (developers?.length === 1000) {
-        notes.push({
-          tone: 'info',
-          text: 'Developer details are available for up to 1,000 developers. Some app owners may appear without a name or status.',
-        });
-      }
       const built = relationshipsOf(organization, {
         products,
         developers,
@@ -978,7 +1111,7 @@ export function registerDashboard(
         host.log.warn('Loading the relationships failed:', messageOf(error));
         notes.push({
           tone: 'warning',
-          text: `Loading the relationships failed: ${messageOf(error)}`,
+          text: `The relationships could not be read: ${messageOf(error)}`,
         });
       }
     } finally {
@@ -1011,8 +1144,7 @@ export function registerDashboard(
 
   /**
    * Reads which shared flows the deployed revisions call. Each revision is
-   * read once per session, and at most `revisionLimit` per load, recent
-   * deployments first; a network failure or an exhausted quota stops it.
+   * read once per session; a network failure or an exhausted quota stops it.
    */
   async function readCalls(
     client: ApigeeClient,
@@ -1027,8 +1159,6 @@ export function registerDashboard(
     const result: Record<string, string[]> = {};
     const notes: Note[] = [];
     const targets = deployedRevisions(rows);
-    let downloads = 0;
-    let unread = 0;
     let failed = 0;
     let firstFailure: unknown;
     let stopped: ApigeeError | undefined;
@@ -1037,11 +1167,6 @@ export function registerDashboard(
         const key = revisionKey(organization, row.kind, row.name, revision);
         let names = calls.get(key);
         if (!names) {
-          if (downloads >= revisionLimit) {
-            unread++;
-            return;
-          }
-          downloads++;
           try {
             const zip = await client.bundle(
               organization,
@@ -1076,13 +1201,7 @@ export function registerDashboard(
     if (failed) {
       notes.push({
         tone: 'warning',
-        text: `The shared flow calls of ${failed} revisions could not be read: ${messageOf(firstFailure)}`,
-      });
-    }
-    if (unread && !stopped) {
-      notes.push({
-        tone: 'info',
-        text: `Shared flow calls were read for ${Object.keys(result).length} of ${targets.length} deployed revisions, recent deployments first, to spare the API quota. Refresh to read more.`,
+        text: `The shared flow calls of ${failed} ${failed === 1 ? 'revision' : 'revisions'} could not be read: ${messageOf(firstFailure)}`,
       });
     }
     return { calls: result, notes, stopped };
@@ -1140,7 +1259,7 @@ export function registerDashboard(
     if (failed.length) {
       notes.push({
         tone: 'warning',
-        text: `Differences from the local bundle could not be checked for ${failed.map(name => `"${name}"`).join(', ')}: ${messageOf(firstFailure)}`,
+        text: `The differences of ${failed.join(', ')} from the workspace could not be checked: ${messageOf(firstFailure)}`,
       });
     }
   }
@@ -1229,7 +1348,7 @@ export function registerDashboard(
       );
       if (!changed.length && !added.length && !removed.length) {
         void vscode.window.showInformationMessage(
-          `Revision ${cell.revision} of ${name} in ${environment} matches the local bundle.`,
+          `Revision ${cell.revision} of ${name} in ${environment} matches the workspace.`,
         );
         return;
       }
@@ -1241,7 +1360,7 @@ export function registerDashboard(
         );
       await vscode.commands.executeCommand(
         'vscode.changes',
-        `${name}: revision ${cell.revision} in ${environment} ↔ local`,
+        `${name}: Revision ${cell.revision} in ${environment} ↔ Workspace`,
         [
           ...changed.map(file => [
             localUri(file),
@@ -1254,7 +1373,7 @@ export function registerDashboard(
       );
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Comparing ${name} with the local bundle failed: ${messageOf(error)}`,
+        `Could not compare ${name} with the workspace: ${messageOf(error)}`,
       );
     }
   }
@@ -1299,7 +1418,7 @@ export function registerDashboard(
         args,
       );
       const terminal = vscode.window.createTerminal({
-        name: 'GCloud sign-in',
+        name: 'GCloud Sign-In',
         cwd: homedir(),
         shellPath: invocation.shell
           ? (process.env.ComSpec ?? 'cmd.exe')
@@ -1311,7 +1430,7 @@ export function registerDashboard(
       terminal.show();
     } catch (error) {
       void vscode.window.showErrorMessage(
-        `Signing in with GCloud failed: ${messageOf(error)}`,
+        `Could not start the GCloud sign-in: ${messageOf(error)}`,
       );
     }
   }
@@ -1426,7 +1545,7 @@ function problemOf(error: unknown): Problem {
     return {
       reason: 'signedOut',
       message: 'GCloud is not signed in.',
-      hint: 'Sign in with gcloud auth login, then try again.',
+      hint: 'Sign in with gcloud auth login, then refresh.',
     };
   }
   return {

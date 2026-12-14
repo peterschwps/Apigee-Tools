@@ -377,13 +377,13 @@ export function flowModel(files: BundleFiles, kind: Kind): FlowModel {
   if (kind === 'apis' && !model.proxyEndpoints.length) {
     model.notes.push({
       tone: 'warning',
-      text: 'This bundle has no proxy endpoint, so there is no flow to show.',
+      text: 'This bundle has no proxy endpoint.',
     });
   }
   if (kind === 'sharedflows' && !model.sharedFlow) {
     model.notes.push({
       tone: 'warning',
-      text: 'This bundle has no shared flow, so there is no flow to show.',
+      text: 'This bundle has no shared flow.',
     });
   }
   return model;

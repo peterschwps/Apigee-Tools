@@ -3,6 +3,13 @@
 // name opens its details.
 import type { VscodeTextfield } from '@vscode-elements/elements/dist/vscode-textfield/index.js';
 import { html, nothing } from 'lit';
+import { resizable, type ColumnWidths } from './columns';
+import {
+  filterButton,
+  filterChips,
+  filterMenu,
+  type FilterGroup,
+} from './filters';
 import type {
   Cell,
   Kind,
@@ -33,6 +40,8 @@ export type DeploymentView = {
   sort: 'asc' | 'desc';
   /** The proxy or shared flow of `kind` whose details show, if any. */
   detail: string;
+  /** Column widths a user set, by table. */
+  columns: ColumnWidths;
 };
 
 /** How the tabs report actions: messages to the extension and view changes. */
@@ -52,17 +61,24 @@ export type Actions = {
  * alone; the label is its filter option and, unless a tooltip says more, its
  * tooltip and accessible name.
  */
-type StatusInfo = {
+export type StatusInfo = {
   label: string;
   tooltip?: string;
   /** Codicon name without the `codicon-` prefix. */
   icon: string;
-  tone: 'success' | 'warning' | 'error' | 'info' | 'neutral';
+  /** Plain icons keep the theme's icon color, as they show no state. */
+  tone: 'success' | 'warning' | 'error' | 'info' | 'neutral' | 'plain';
 };
 
 export const kindLabels: Readonly<Record<Kind, string>> = {
   apis: 'API Proxy',
   sharedflows: 'Shared Flow',
+};
+
+/** The plural nouns of the empty table messages, one per kind. */
+const emptyNouns: Readonly<Record<Kind, string>> = {
+  apis: 'API proxies',
+  sharedflows: 'shared flows',
 };
 
 const tabs: [Kind, string][] = [
@@ -86,7 +102,7 @@ export const signs = {
   /** Apigee is still working on it. */
   busy: { icon: 'sync', tone: 'neutral' },
   /** The dashboard is still loading it. */
-  loading: { icon: 'clock', tone: 'neutral' },
+  loading: { icon: 'loading', tone: 'neutral' },
   /** A missing value. */
   none: { icon: 'dash', tone: 'neutral' },
 } satisfies Record<string, Sign>;
@@ -97,7 +113,7 @@ export const statuses: Readonly<Record<StatusKey, StatusInfo>> = {
   failed: { label: 'Failed', ...signs.error },
   deploying: { label: 'Deploying', ...signs.busy },
   unknown: { label: 'Unknown', ...signs.unknown },
-  none: { label: 'Not deployed', ...signs.none },
+  none: { label: 'Not Deployed', ...signs.none },
 };
 
 export const comparisons: Readonly<Record<ComparisonKey, StatusInfo>> = {
@@ -112,9 +128,9 @@ export const comparisons: Readonly<Record<ComparisonKey, StatusInfo>> = {
     ...signs.differs,
   },
   // A comparison that failed needs attention, unlike an unknown status
-  unknown: { label: 'Not compared', ...signs.warning },
+  unknown: { label: 'Not Compared', ...signs.warning },
   absent: {
-    label: 'Not in workspace',
+    label: 'Not in Workspace',
     tooltip: 'Not in the workspace',
     ...signs.none,
   },
@@ -174,7 +190,17 @@ export function statusIcon(status: Sign) {
   return html`<vscode-icon
     name=${status.icon}
     class="tone-${status.tone}"
+    ?spin=${status.icon === 'loading'}
   ></vscode-icon>`;
+}
+
+/** A progress ring with what is loading, which screen readers announce. */
+export function progress(text: string) {
+  return html`
+    <div class="loading" role="status">
+      <vscode-progress-ring></vscode-progress-ring>${text}
+    </div>
+  `;
 }
 
 /** A cell with the icon of a state, which its tooltip names. */
@@ -273,6 +299,21 @@ export function deployments(
   });
   const count = (rows: Row[]) =>
     rows.filter(row => row.kind === view.kind).length;
+  const filters: FilterGroup[] = [
+    {
+      label: 'Status',
+      options: statuses,
+      selected: view.status,
+      select: status => actions.setView({ status: status as StatusKey[] }),
+    },
+    {
+      label: 'Workspace',
+      options: comparisons,
+      selected: view.comparison,
+      select: comparison =>
+        actions.setView({ comparison: comparison as ComparisonKey[] }),
+    },
+  ];
   return html`
     <div class="page">
       <div class="toolbar">
@@ -285,151 +326,24 @@ export function deployments(
               filter: (event.target as VscodeTextfield).value,
             })}
         >
-          <vscode-icon slot="content-before" name="filter"></vscode-icon>
+          <vscode-icon slot="content-before" name="search"></vscode-icon>
+          ${filterButton('deployment-filters', filters)}
         </vscode-textfield>
+        ${filterMenu('deployment-filters', filters)}
         <span class="count" aria-live="polite" aria-atomic="true">
           ${count(shown)} of ${count(snapshot.rows)} shown
         </span>
       </div>
+      ${filterChips(filters)}
       <section class="card">
         ${
           environment
             ? kindTabs(snapshot, shown, view, actions)
-            : html`<p class="muted">
-                This organization has no environments yet.
-              </p>`
+            : html`<p class="muted">No environments.</p>`
         }
       </section>
     </div>
   `;
-}
-
-/**
- * A filter in a column header: an icon button that opens a menu of the
- * column's states, with "All" first. A click turns a state on or off and
- * leaves the menu open; an active filter fills the icon.
- */
-function columnFilter<Key extends string>(
-  id: string,
-  column: string,
-  selected: readonly Key[],
-  options: Readonly<Record<Key, StatusInfo>>,
-  select: (keys: Key[]) => void,
-) {
-  const keys = Object.keys(options) as Key[];
-  // The chosen states keep the order of the menu, also in the tooltip
-  const toggle = (key: Key) =>
-    keys.filter(other =>
-      other === key ? !selected.includes(other) : selected.includes(other),
-    );
-  const item = (
-    label: string,
-    checked: boolean,
-    next: Key[],
-    sign?: StatusInfo,
-  ) => html`
-    <button
-      class="menu-item"
-      role="menuitemcheckbox"
-      aria-checked=${checked ? 'true' : 'false'}
-      @click=${() => select(next)}
-    >
-      ${sign ? statusIcon(sign) : html`<span class="no-icon"></span>`} ${label}
-    </button>
-  `;
-  const tooltip = selected.length
-    ? `${column}: ${selected.map(key => options[key].label).join(', ')}`
-    : `Filter by ${column.toLowerCase()}`;
-  return html`
-    <button
-      class="icon-button ${selected.length ? 'active' : ''}"
-      popovertarget=${id}
-      aria-haspopup="menu"
-      aria-label=${tooltip}
-      data-tooltip=${tooltip}
-    >
-      <vscode-icon
-        name=${selected.length ? 'filter-filled' : 'filter'}
-        size="14"
-      ></vscode-icon>
-    </button>
-    <div
-      id=${id}
-      class="menu"
-      popover
-      role="menu"
-      aria-label=${`Filter by ${column.toLowerCase()}`}
-      @beforetoggle=${placeMenu}
-      @toggle=${focusOnToggle}
-      @keydown=${moveInMenu}
-      @focusout=${closeOnLeave}
-    >
-      ${item('All', !selected.length, [])}
-      ${keys.map(key =>
-        item(
-          options[key].label,
-          selected.includes(key),
-          toggle(key),
-          options[key],
-        ),
-      )}
-    </div>
-  `;
-}
-
-/** Places a menu below the button that opens it, inside the window. */
-function placeMenu(event: ToggleEvent) {
-  if (event.newState !== 'open') return;
-  const menu = event.target as HTMLElement;
-  const box = (
-    menu.previousElementSibling as HTMLElement
-  ).getBoundingClientRect();
-  menu.style.top = `${box.bottom + 2}px`;
-  // Near the right edge, the menu ends at the button instead of starting there
-  const right = box.left + 200 > innerWidth;
-  menu.style.left = right ? 'auto' : `${box.left}px`;
-  menu.style.right = right ? `${innerWidth - box.right}px` : 'auto';
-}
-
-/**
- * Focuses the first checked item of a menu that opened, and the button again
- * when a menu closes with the focus inside, such as after Escape.
- */
-function focusOnToggle(event: ToggleEvent) {
-  const menu = event.target as HTMLElement;
-  if (event.newState === 'open') {
-    menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    return;
-  }
-  const focused = (menu.getRootNode() as ShadowRoot).activeElement;
-  if (!focused || menu.contains(focused)) {
-    (menu.previousElementSibling as HTMLElement).focus();
-  }
-}
-
-/** Moves the focus through a menu with the arrow keys, Home, and End. */
-function moveInMenu(event: KeyboardEvent) {
-  const items = [
-    ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
-      '[role^="menuitem"]',
-    ),
-  ];
-  const index = items.indexOf(event.target as HTMLElement);
-  const next = {
-    ArrowDown: (index + 1) % items.length,
-    ArrowUp: (index - 1 + items.length) % items.length,
-    Home: 0,
-    End: items.length - 1,
-  }[event.key];
-  if (next === undefined) return;
-  event.preventDefault();
-  items[next].focus();
-}
-
-/** Closes a menu once the focus leaves it, such as with Tab. */
-function closeOnLeave(event: FocusEvent) {
-  const menu = event.currentTarget as HTMLElement;
-  if (!menu.contains(event.relatedTarget as Node | null)) menu.hidePopover();
 }
 
 /** The proxies and the shared flows in a tab each, counted after filtering. */
@@ -483,13 +397,17 @@ function table(
   const { environment } = view;
   const order = view.sort === 'desc' ? -1 : 1;
   const sorted = [...rows].sort((a, b) => order * a.name.localeCompare(b.name));
-  const reverse = view.sort === 'desc' ? 'Sort ascending' : 'Sort descending';
+  const reverse = view.sort === 'desc' ? 'Sort Ascending' : 'Sort Descending';
+  const widths = resizable('deployments', 4, view.columns, columns =>
+    actions.setView({ columns }),
+  );
   return html`
     <div class="table-scroll">
-      <table class="deployments">
+      <table class="deployments resizable ${widths.sized ? 'sized' : ''}">
         <caption class="sr-only">
           ${label} in ${environment}
         </caption>
+        ${widths.colgroup}
         <thead>
           <tr>
             <th
@@ -513,31 +431,17 @@ function table(
                   ></vscode-icon>
                 </button>
               </span>
+              ${widths.handle(0, 'Name')}
             </th>
             <th scope="col" class="icon-cell">
-              <span class="column-head">
-                Status
-                ${columnFilter(
-                  `${kind}-status`,
-                  'Status',
-                  view.status,
-                  statuses,
-                  status => actions.setView({ status }),
-                )}
-              </span>
+              <span class="column-head"> Status </span>
+              ${widths.handle(1, 'Status')}
             </th>
-            <th scope="col" class="revision">Revision</th>
+            <th scope="col" class="revision">
+              Revision ${widths.handle(2, 'Revision')}
+            </th>
             <th scope="col" class="icon-cell">
-              <span class="column-head">
-                Workspace
-                ${columnFilter(
-                  `${kind}-comparison`,
-                  'Workspace',
-                  view.comparison,
-                  comparisons,
-                  comparison => actions.setView({ comparison }),
-                )}
-              </span>
+              <span class="column-head"> Workspace </span>
             </th>
           </tr>
         </thead>
@@ -552,8 +456,8 @@ function table(
                     <td class="empty" colspan="4">
                       ${
                         snapshot.rows.some(row => row.kind === kind)
-                          ? 'No results match the current filters.'
-                          : 'None in this organization yet.'
+                          ? `No matching ${emptyNouns[kind]}.`
+                          : `No ${emptyNouns[kind]}.`
                       }
                     </td>
                   </tr>
