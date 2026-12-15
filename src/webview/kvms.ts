@@ -272,7 +272,7 @@ function section(
   const add = `New Map in ${title}`;
   return html`
     <div
-      class="kvm-section-row ${empty || loading ? 'empty' : ''}"
+      class="kvm-section-row ${empty || loading ? 'inactive' : ''}"
       data-kvm-section=${scope}
     >
       ${label}

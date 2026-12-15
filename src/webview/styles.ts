@@ -1707,8 +1707,7 @@ export const styles = css`
 
   /*
    * Section rows as VS Code draws the headers of its views: as wide as the
-   * map rows, lit on hover, with New Map at the right where the counters of
-   * the maps stand
+   * map rows, with New Map at the right where the counters of the maps stand
    */
   .kvm-section-row {
     display: flex;
@@ -1719,7 +1718,7 @@ export const styles = css`
     border-radius: 3px;
   }
 
-  .kvm-section-row:hover {
+  .kvm-section-row:not(.inactive):hover {
     background: var(--vscode-list-hoverBackground);
   }
 
@@ -1743,7 +1742,7 @@ export const styles = css`
   }
 
   /* Faded rather than grey, which looks thinner than the other headers */
-  .kvm-section-row.empty .kvm-section {
+  .kvm-section-row.inactive .kvm-section {
     opacity: 0.5;
     cursor: default;
   }
