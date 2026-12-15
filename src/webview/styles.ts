@@ -1905,6 +1905,10 @@ export const styles = css`
   }
 
   .kvm-entries .kvm-compared {
+    text-align: center;
+  }
+
+  .kvm-entries th.kvm-compared {
     width: 88px;
     overflow: hidden;
     text-overflow: ellipsis;
