@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { version } from '../package.json';
 import { lintFile, readXml } from './bundle';
+import { isBundleScript, lintScript } from './javascript';
 import { classifyDocument, type LintIssue } from './linter';
 import { loadSpecifications, type DocumentSpec } from './spec';
 import { lineColumn } from './xml';
@@ -22,8 +23,9 @@ type RuleSelection = {
 
 const usage = `Usage: apigee-tools [--only AX108,AX112] [--ignore AX110,AX101] [--version] [path ...]
 
-Lints Apigee X proxy and shared flow bundle XML below each path (default: the current directory).
-Files given explicitly are linted even outside apiproxy or sharedflowbundle directories.
+Lints Apigee X proxy and shared flow bundle XML and the JavaScript in resources/jsc below each
+path (default: the current directory). Files given explicitly are linted even outside apiproxy or
+sharedflowbundle directories; .js files as JavaScript.
 
 --only reports only the specified rule IDs. --only and --ignore accept comma-separated
 IDs or repeated options, ignoring case. --ignore and inline suppression take precedence.
@@ -87,13 +89,13 @@ export async function run(
   let errors = 0;
   let warnings = 0;
   for (const file of [...files].sort()) {
-    const xml = await readXml(file);
-    const issues = await reportedIssues(xml, file, specs, { ignored, only });
+    const text = await readXml(file);
+    const issues = await reportedIssues(text, file, specs, { ignored, only });
     for (const issue of issues) {
       const severity = issue.severity ?? 'error';
       if (severity === 'error') errors++;
       else warnings++;
-      output.out(formatFinding(file, xml, issue, severity));
+      output.out(formatFinding(file, text, issue, severity));
     }
   }
   output.err(
@@ -148,29 +150,32 @@ async function lintableFiles(target: string): Promise<string[]> {
   return entries
     .filter(entry => !skippedDirectories.test(entry))
     .map(entry => path.join(target, entry))
-    .filter(file => classifyDocument(file));
+    .filter(file => classifyDocument(file) || isBundleScript(file));
 }
 
 /** Returns the selected findings of a file, ordered by position. */
 async function reportedIssues(
-  xml: string,
+  text: string,
   file: string,
   specs: readonly DocumentSpec[],
   { ignored, only }: RuleSelection,
 ): Promise<LintIssue[]> {
-  return (await lintFile(xml, file, specs, ignored))
-    .filter(issue => !only || only.has(issue.rule))
+  const issues = /\.js$/i.test(file)
+    ? await lintScript(text, file, { read: readXml, ignored })
+    : await lintFile(text, file, specs, ignored);
+  return issues
+    .filter(issue => !only || only.has(issue.rule.toUpperCase()))
     .sort((a, b) => a.start - b.start);
 }
 
 /** Formats a finding as `file:line:column: severity rule message`. */
 function formatFinding(
   file: string,
-  xml: string,
+  text: string,
   issue: LintIssue,
   severity: string,
 ): string {
-  const { line, column } = lineColumn(xml, issue.start);
+  const { line, column } = lineColumn(text, issue.start);
   const displayPath = path.relative(process.cwd(), file) || file;
   return `${displayPath}:${line}:${column}: ${severity} ${issue.rule} ${issue.message}`;
 }

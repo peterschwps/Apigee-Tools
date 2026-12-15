@@ -18,6 +18,8 @@ test/**
 npm/**
 images/icon.svg
 node_modules/**
+!node_modules/apigee-tools-typescript-plugin/**
+typescript-plugin/**
 data/candidates/**
 data/proposals/**
 data/sources.json

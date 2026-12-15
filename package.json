@@ -37,7 +37,9 @@
     "api gateway",
     "policies",
     "gcp",
-    "intellisense"
+    "intellisense",
+    "javascript",
+    "rhino"
   ],
   "main": "./dist/extension.js",
   "bin": {
@@ -63,7 +65,7 @@
         "apigeeTools.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Whether to show XML diagnostics and completions."
+          "description": "Whether to show diagnostics and completions for bundle XML and JavaScript."
         },
         "apigeeTools.exclude": {
           "type": "array",
@@ -79,7 +81,34 @@
             "type": "string"
           },
           "default": [],
-          "description": "Diagnostic rule IDs to ignore, for example AX103."
+          "description": "Diagnostic rule IDs to ignore, for example AX103 or no-unused-vars."
+        },
+        "apigeeTools.javascript.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Whether to lint JavaScript resources in `resources/jsc` for Rhino 1.7.13, the JavaScript engine of Apigee X, with the `languageVersion` of the policies that run them, and to complete Apigee's object model, flow variables, and policy properties in them."
+        },
+        "apigeeTools.javascript.rules": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "warn",
+                  "error",
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "type": "array"
+              }
+            ]
+          },
+          "markdownDescription": "Optional changes to the JavaScript rules, which are all on without this setting. Takes ESLint rule settings: `{ \"no-unused-vars\": \"off\", \"no-shadow\": \"warn\" }` turns off a default rule and turns on another ESLint rule. A severity alone keeps a rule's default options. Apigee rules start with `apigee/`, such as `apigee/wait-for-complete`."
         },
         "apigeeTools.gcloudPath": {
           "type": "string",
@@ -116,6 +145,12 @@
         }
       }
     },
+    "typescriptServerPlugins": [
+      {
+        "name": "apigee-tools-typescript-plugin",
+        "enableForWorkspaceTypeScriptVersions": true
+      }
+    ],
     "configurationDefaults": {
       "[apigee-kvm-list]": {
         "editor.wordWrap": "on",
@@ -404,8 +439,10 @@
     ]
   },
   "scripts": {
-    "build": "npm run typecheck && npm run build:extension && npm run build:webview && tsx scripts/notices.ts",
+    "build": "npm run typecheck && npm run build:extension && npm run build:eslint && npm run build:typescript && npm run build:webview && tsx scripts/notices.ts",
     "build:extension": "esbuild src/extension.ts src/cli.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --main-fields=module,main --sourcemap --metafile=dist/meta-node.json --outdir=dist",
+    "build:eslint": "esbuild src/eslint.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-eslint.json --outfile=dist/eslint.js",
+    "build:typescript": "esbuild src/typescriptPlugin.ts src/javascriptService.ts --bundle --minify --platform=node --format=cjs --target=node20 --metafile=dist/meta-typescript.json --outdir=dist",
     "build:webview": "esbuild src/webview/main.ts src/webview/main.css node_modules/@vscode/codicons/dist/codicon.css --bundle --minify --sourcemap --format=iife --target=chrome128 --loader:.ttf=file \"--entry-names=[name]\" \"--asset-names=[name]\" --metafile=dist/meta-webview.json --outdir=dist/webview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/webview/tsconfig.json --noEmit",
     "check": "npm run format:check && npm run typecheck && npm run data:validate && npm run comparison:validate",
@@ -422,27 +459,30 @@
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:integration": "npm run build && tsx test/integration/run.ts",
     "release:check": "tsx scripts/docs.ts release-check && npm run comparison:validate",
-    "package:alpha": "vsce package --no-dependencies --pre-release",
+    "package:alpha": "vsce package --pre-release",
     "package:npm": "npm run build && tsx scripts/npm-package.ts check",
     "vscode:prepublish": "npm run build"
   },
   "dependencies": {
-    "@vscode-elements/elements": "^2.5.1",
-    "@vscode/codicons": "^0.0.45",
-    "@xml-tools/parser": "^1.0.11",
-    "jsonc-parser": "^3.3.1",
-    "lit": "^3.3.3",
-    "minimatch": "^10.2.6"
+    "apigee-tools-typescript-plugin": "file:typescript-plugin"
   },
   "devDependencies": {
     "@types/node": "^26.6.3",
     "@types/vscode": "1.96.0",
+    "@vscode-elements/elements": "^2.5.1",
+    "@vscode/codicons": "^0.0.45",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
+    "@xml-tools/parser": "^1.0.11",
     "cheerio": "^1.2.0",
     "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "jsonc-parser": "^3.3.1",
+    "lit": "^3.3.3",
+    "minimatch": "^10.2.6",
     "prettier": "3.9.10",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "typescript6": "npm:typescript@^6.0.3"
   }
 }

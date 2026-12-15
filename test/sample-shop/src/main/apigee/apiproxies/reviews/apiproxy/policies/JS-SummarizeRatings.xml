@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Javascript continueOnError="false" enabled="true" timeLimit="200" name="JS-SummarizeRatings">
+    <DisplayName>JS-SummarizeRatings</DisplayName>
+    <IncludeURL>jsc://rating-utils.js</IncludeURL>
+    <ResourceURL>jsc://summarize-ratings.js</ResourceURL>
+</Javascript>

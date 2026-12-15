@@ -82,25 +82,29 @@ test('the sample shop reports exactly the findings its comments expect', async (
   const shop = path.join(repositoryRoot, 'test', 'sample-shop');
   const result = await capture([shop]);
 
-  // A comment such as <!-- expect AX106, AX110: reason --> expects the next line
+  // A comment such as <!-- expect AX106, AX110: reason --> or, in scripts,
+  // // expect apigee/rhino-const: reason expects the next line
   const expected: string[] = [];
   for (const file of await readdir(shop, { recursive: true })) {
-    if (!file.endsWith('.xml')) continue;
+    if (!/\.(?:xml|js)$/.test(file)) continue;
     const lines = (await readFile(path.join(shop, file), 'utf8')).split('\n');
     lines.forEach((line, index) => {
-      const ids = /<!-- expect ((?:AX\d{3}[ ,]*)+)/.exec(line)?.[1] ?? '';
-      for (const id of ids.match(/AX\d{3}/g) ?? []) {
+      const ids =
+        /<!-- expect ((?:AX\d{3}[ ,]*)+)/.exec(line)?.[1] ??
+        /^\s*\/\/ expect ([\w/, -]+?):/.exec(line)?.[1] ??
+        '';
+      for (const id of ids.split(/[ ,]+/).filter(Boolean)) {
         expected.push(`${path.join(shop, file)}:${index + 2} ${id}`);
       }
     });
   }
   const reported = result.out.map(line => {
     const [, file = '', row, id] =
-      /^(.+):(\d+):\d+: \w+ (AX\d{3}) /.exec(line) ?? [];
+      /^(.+):(\d+):\d+: \w+ (\S+) /.exec(line) ?? [];
     return `${path.resolve(file)}:${row} ${id}`;
   });
   assert.deepEqual(reported.sort(), expected.sort());
-  assert.equal(new Set(reported.map(item => item.split(' ').at(-1))).size, 15);
+  assert.equal(new Set(reported.map(item => item.split(' ').at(-1))).size, 22);
   assert.equal(result.code, 1);
 });
 

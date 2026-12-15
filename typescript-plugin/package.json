@@ -1,0 +1,8 @@
+{
+  "name": "apigee-tools-typescript-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loads the TypeScript server plugin of Apigee Tools from the extension's build output.",
+  "license": "MIT",
+  "main": "index.js"
+}

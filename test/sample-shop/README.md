@@ -6,7 +6,7 @@ The layout follows Cloud Code: proxies in `src/main/apigee/apiproxies`, shared f
 
 ## Linter findings
 
-Each deliberate finding has a comment such as `<!-- expect AX101: … -->` on the line above it. `npm test` checks that the CLI reports exactly these findings, so all other files must stay clean.
+Each deliberate finding has a comment such as `<!-- expect AX101: … -->` or, in scripts, `// expect apigee/rhino-const: …` on the line above it. `npm test` checks that the CLI reports exactly these findings, so all other files must stay clean.
 
 | Bundle           | Findings                   | What it shows                                                                                                                               |
 | ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,6 +19,14 @@ Each deliberate finding has a comment such as `<!-- expect AX101: … -->` on th
 | LegacyStorefront | AX112, AX113               | An Edge-style manifest that names a deleted policy and a policy name without prefix; a second one is suppressed with `apigee-tools disable` |
 | reviews          | AX001, AX105, AX108, AX114 | Work in progress that Apigee would reject; AX105 offers a "Did you mean" fix                                                                |
 | audit-draft      | AX108                      | A draft shared flow without descriptor whose step names an audit policy that is not written yet                                             |
+
+The scripts of `reviews` are written like Node.js code:
+
+| Script               | Findings                                                              | What it shows                                                                                                             |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| summarize-ratings.js | rhino-syntax, rhino-const, rhino-template, list-value, rhino-builtins | `let` without `languageVersion`, `const` in a loop, a template literal, a missing property that is always true, `console` |
+| rank-reviews.js      | rhino-builtins                                                        | `Map` even with `VERSION_ES6`                                                                                             |
+| notify-moderation.js | wait-for-complete, status-code                                        | A blocking `waitForComplete()` and a numeric status code                                                                  |
 
 inventory-soap also has a policy with a byte order mark and CRLF line endings and an ISO-8859-1 XSL file. Neither may show as a difference from the deployed revision.
 

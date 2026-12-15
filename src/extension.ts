@@ -17,6 +17,12 @@ import { complete, type Suggestion } from './completion';
 import { conditionFormat, type ConditionLayout } from './conditions';
 import { registerDashboard, type WorkspaceBundle } from './dashboard';
 import { disableDirectiveEdit, type TextEdit } from './fixes';
+import {
+  isBundleScript,
+  languageVersionEdit,
+  lintScript,
+  type ScriptIssue,
+} from './javascript';
 import { classifyDocument, type LintIssue } from './linter';
 import {
   findDefinitions,
@@ -43,9 +49,11 @@ import {
   type DocumentSpec,
 } from './spec';
 import { parseXml, rootElementName } from './xml';
+import { pluginName, type PluginSettings } from './typescriptPlugin';
 
 /** Lint results of one document version, kept for its quick fixes. */
 type Published = { version: number; issues: LintIssue[] };
+type PublishedScript = { version: number; issues: ScriptIssue[] };
 
 const setting = 'apigeeTools';
 const diagnosticSource = 'Apigee Tools';
@@ -53,6 +61,10 @@ const delayMs = 250;
 // Git writes conflict delimiters at the start of a line.
 const mergeConflictMarker = /^(?:<{7,}|\|{7,}|>{7,})(?:[ \t][^\r\n]*)?\r?$/m;
 const xmlFiles: vscode.DocumentSelector = { language: 'xml', scheme: 'file' };
+const scriptFiles: vscode.DocumentSelector = {
+  language: 'javascript',
+  scheme: 'file',
+};
 const completionTriggers = ['<', ' ', '=', '"', "'", '>'];
 
 // Documents whose steps reference policies, which completion suggests
@@ -123,15 +135,50 @@ export function activate(context: vscode.ExtensionContext): void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   // Published issues keep the fix data that diagnostics cannot carry
   const published = new Map<string, Published>();
+  const publishedScripts = new Map<string, PublishedScript>();
   context.subscriptions.push(diagnostics, log);
+  void configureTypeScriptPlugin(log);
 
   function clear(uri: vscode.Uri): void {
     diagnostics.delete(uri);
     published.delete(uri.toString());
+    publishedScripts.delete(uri.toString());
+  }
+
+  /** Lints a bundle script and publishes the result unless it changed. */
+  async function updateScript(document: vscode.TextDocument): Promise<void> {
+    const code = document.getText();
+    if (mergeConflictMarker.test(code)) {
+      clear(document.uri);
+      return;
+    }
+    const configuration = settings(document);
+    const version = document.version;
+    const issues = await lintScript(code, document.uri.fsPath, {
+      read: navigationWorkspace.read,
+      rules: configuration.get('javascript.rules', {}),
+      ignored: new Set(configuration.get<string[]>('ignore', [])),
+    });
+    if (
+      document.isClosed ||
+      document.version !== version ||
+      !scriptApplicable(document)
+    ) {
+      return;
+    }
+    diagnostics.set(
+      document.uri,
+      issues.map(issue => toDiagnostic(document, issue)),
+    );
+    publishedScripts.set(document.uri.toString(), { version, issues });
   }
 
   /** Lints a document and publishes the result unless it changed meanwhile. */
   async function update(document: vscode.TextDocument): Promise<void> {
+    if (scriptApplicable(document)) {
+      await updateScript(document);
+      return;
+    }
     if (!applicable(document, specs)) {
       clear(document.uri);
       return;
@@ -191,6 +238,13 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
+  /** Re-lints the open bundle scripts, whose policies or libraries changed. */
+  function refreshScripts(): void {
+    for (const document of vscode.workspace.textDocuments) {
+      if (isBundleScript(document.uri.fsPath)) schedule(document);
+    }
+  }
+
   // Watch the bundle files that references and resource checks depend on
   const referenceWatcher = vscode.workspace.createFileSystemWatcher(
     '**/{apiproxy,sharedflowbundle}/{policies,proxies,targets,sharedflows}/*.[xX][mM][lL]',
@@ -198,8 +252,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const resourceWatcher = vscode.workspace.createFileSystemWatcher(
     '**/{apiproxy,sharedflowbundle}/resources/*/*',
   );
-  const refreshReferences = () => refresh(referenceDocuments);
-  const refreshResources = () => refresh(resourceDocuments);
+  const refreshReferences = () => {
+    refresh(referenceDocuments);
+    refreshScripts();
+  };
+  const refreshResources = () => {
+    refresh(resourceDocuments);
+    refreshScripts();
+  };
 
   context.subscriptions.push(
     referenceWatcher,
@@ -211,7 +271,13 @@ export function activate(context: vscode.ExtensionContext): void {
     resourceWatcher.onDidChange(refreshResources),
     resourceWatcher.onDidDelete(refreshResources),
     vscode.workspace.onDidOpenTextDocument(document => schedule(document, 0)),
-    vscode.workspace.onDidChangeTextDocument(event => schedule(event.document)),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      schedule(event.document);
+      // Scripts depend on the languageVersion and libraries of their policies
+      if (classifyDocument(event.document.uri.fsPath) === 'policy') {
+        refreshScripts();
+      }
+    }),
     vscode.workspace.onDidSaveTextDocument(document => schedule(document, 0)),
     vscode.workspace.onDidCloseTextDocument(document => {
       cancel(document.uri.toString());
@@ -219,6 +285,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration(setting)) return;
+      void configureTypeScriptPlugin(log);
       for (const document of vscode.workspace.textDocuments) {
         schedule(document, 0);
       }
@@ -237,6 +304,11 @@ export function activate(context: vscode.ExtensionContext): void {
           vscode.CodeActionKind.RefactorRewrite,
         ],
       },
+    ),
+    vscode.languages.registerCodeActionsProvider(
+      scriptFiles,
+      scriptCodeActionProvider(publishedScripts),
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
     ),
     vscode.languages.registerDefinitionProvider(
       xmlFiles,
@@ -705,6 +777,20 @@ function applicable(
   return Boolean(root && specs.some(spec => spec.root === root));
 }
 
+/**
+ * Returns whether the extension lints a document as a bundle script: an
+ * enabled JavaScript file in `resources/jsc` that is not excluded.
+ */
+function scriptApplicable(document: vscode.TextDocument): boolean {
+  return (
+    document.languageId === 'javascript' &&
+    document.uri.scheme === 'file' &&
+    isBundleScript(document.uri.fsPath) &&
+    !excluded(document.uri) &&
+    settings(document).get<boolean>('javascript.enabled', true)
+  );
+}
+
 /** Returns whether the settings turn the extension off for a file. */
 function excluded(uri: vscode.Uri): boolean {
   const enabled = vscode.workspace
@@ -786,6 +872,44 @@ async function scanWorkspace(): Promise<WorkspaceBundle[]> {
     (a, b) =>
       a.name.localeCompare(b.name) || a.directory.length - b.directory.length,
   );
+}
+
+/** Offers the fixes of script findings, including policy languageVersion edits. */
+function scriptCodeActionProvider(
+  published: ReadonlyMap<string, PublishedScript>,
+): vscode.CodeActionProvider {
+  return {
+    async provideCodeActions(document, _range, codeActionContext, token) {
+      if (!scriptApplicable(document)) return [];
+      const current = published.get(document.uri.toString());
+      if (current?.version !== document.version) return [];
+      const actions: vscode.CodeAction[] = [];
+      for (const diagnostic of codeActionContext.diagnostics) {
+        if (diagnostic.source !== diagnosticSource) continue;
+        const rule = ruleOf(diagnostic);
+        const start = document.offsetAt(diagnostic.range.start);
+        const issue = current.issues.find(
+          item => item.rule === rule && item.start === start,
+        );
+        for (const fix of issue?.fixes ?? []) {
+          const action = fixAction(fix.title, diagnostic, edit => {
+            for (const change of fix.edits) addTextEdit(edit, document, change);
+          });
+          if (fix.languageVersion) {
+            const { version, policies } = fix.languageVersion;
+            for (const file of policies) {
+              const policy = await vscode.workspace.openTextDocument(file);
+              const change = languageVersionEdit(policy.getText(), version);
+              if (change) addTextEdit(action.edit!, policy, change);
+            }
+          }
+          action.isPreferred = fix.preferred;
+          actions.push(action);
+        }
+      }
+      return token.isCancellationRequested ? [] : actions;
+    },
+  };
 }
 
 /** Converts a finding to a diagnostic whose code links the documentation. */
@@ -930,4 +1054,36 @@ function toRange(
   end: number,
 ): vscode.Range {
   return new vscode.Range(document.positionAt(start), document.positionAt(end));
+}
+
+/** The part of the TypeScript extension's API that configures plugins. */
+type TypeScriptApi = {
+  getAPI(
+    version: 0,
+  ): { configurePlugin(pluginId: string, settings: unknown): void } | undefined;
+};
+
+/**
+ * Sends the settings to the TypeScript server plugin, which completes
+ * Apigee's object model in scripts unless the settings turn it off.
+ */
+async function configureTypeScriptPlugin(
+  log: vscode.LogOutputChannel,
+): Promise<void> {
+  const typescript = vscode.extensions.getExtension<TypeScriptApi>(
+    'vscode.typescript-language-features',
+  );
+  if (!typescript) return;
+  const config = vscode.workspace.getConfiguration(setting);
+  const settings: PluginSettings = {
+    enabled:
+      config.get<boolean>('enabled', true) &&
+      config.get<boolean>('javascript.enabled', true),
+  };
+  try {
+    const api = (await typescript.activate())?.getAPI(0);
+    api?.configurePlugin(pluginName, settings);
+  } catch (error) {
+    log.error('Configuring the TypeScript plugin failed:', error);
+  }
 }

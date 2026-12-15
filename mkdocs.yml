@@ -56,4 +56,5 @@ markdown_extensions:
 
 nav:
   - User guide: index.md
+  - JavaScript: javascript.md
   - Development: development.md
