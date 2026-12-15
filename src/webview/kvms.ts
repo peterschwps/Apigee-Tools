@@ -635,16 +635,7 @@ function entryTable(
             ${
               compare
                 ? html`<th scope="col" class="icon-cell kvm-compared">
-                    <span class="column-head">
-                      ${compare.environment}
-                      ${
-                        compare.loading
-                          ? html`<span data-tooltip="Comparing…"
-                              >${statusIcon(signs.loading)}</span
-                            >`
-                          : nothing
-                      }
-                    </span>
+                    <span class="column-head">${compare.environment}</span>
                   </th>`
                 : nothing
             }
