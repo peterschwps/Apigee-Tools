@@ -635,7 +635,7 @@ function entryTable(
             ${
               compare
                 ? html`<th scope="col" class="icon-cell kvm-compared">
-                    <span class="column-head">${compare.environment}</span>
+                    ${compare.environment}
                   </th>`
                 : nothing
             }
@@ -678,17 +678,17 @@ function differenceCell(
   actions: KvmActions,
 ) {
   if (!difference) {
-    return html`<td class="icon-cell" data-tooltip="Comparing…">
+    return html`<td class="icon-cell kvm-compared" data-tooltip="Comparing…">
       ${statusIcon(signs.loading)}<span class="sr-only">Comparing…</span>
     </td>`;
   }
   const sign = differences[difference](compare.environment);
   if (difference !== 'differs' && difference !== 'only') {
-    return html`<td class="icon-cell" data-tooltip=${sign.label}>
+    return html`<td class="icon-cell kvm-compared" data-tooltip=${sign.label}>
       ${statusIcon(sign)}<span class="sr-only">${sign.label}</span>
     </td>`;
   }
-  return html`<td class="icon-cell">
+  return html`<td class="icon-cell kvm-compared">
     <button
       class="icon-button"
       data-tooltip=${`${sign.label}\nClick to compare`}
