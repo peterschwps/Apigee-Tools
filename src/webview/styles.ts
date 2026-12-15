@@ -769,8 +769,8 @@ export const styles = css`
     margin-right: -2px;
   }
 
-  /* A menu of several columns: the columns left, their states right */
-  .filter-menu.columns {
+  /* Use flex layout only while the browser's popover is open. */
+  .filter-menu.columns:popover-open {
     display: flex;
     align-items: flex-start;
     padding: 0;
@@ -1905,6 +1905,10 @@ export const styles = css`
   }
 
   .kvm-entries .kvm-compared {
+    text-align: center;
+  }
+
+  .kvm-entries th.kvm-compared {
     width: 88px;
     overflow: hidden;
     text-overflow: ellipsis;
