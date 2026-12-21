@@ -204,6 +204,50 @@ test('globals are those of Apigee and Rhino, with the libraries', async () => {
   includesNone(completions(await open('|', 'old.js')), ['let', 'sumRatings']);
 });
 
+/** The completion entries at the cursor, by name. */
+function entries({ service, file, position, logs }: Session) {
+  const result = service.getCompletionsAtPosition(file, position, undefined);
+  assert.deepEqual(logs, []);
+  return new Map(result?.entries.map(entry => [entry.name, entry]));
+}
+
+test('completions show what globals are', async () => {
+  const globals = entries(await open('var request2 = 1;\n|'));
+  const shown = (name: string) => {
+    const entry = globals.get(name);
+    return [entry?.kind, entry?.labelDetails?.description];
+  };
+  assert.deepEqual(shown('Array'), ['class', undefined]);
+  assert.deepEqual(shown('Request'), ['class', 'Apigee']);
+  assert.deepEqual(shown('XML'), ['class', undefined]);
+  assert.deepEqual(shown('Math'), ['module', undefined]);
+  assert.deepEqual(shown('JSON'), ['module', undefined]);
+  assert.deepEqual(shown('context'), ['var', 'Apigee']);
+  assert.deepEqual(shown('print'), ['function', 'Apigee']);
+  assert.deepEqual(shown('NaN'), ['var', undefined]);
+  assert.deepEqual(shown('request2'), ['var', undefined]);
+  assert.deepEqual(shown('sumRatings'), ['function', undefined]);
+});
+
+test("completions leave out the script's words", async () => {
+  const members = [...entries(await open('var total;\ncontext.|')).values()];
+  assert.deepEqual(
+    members.filter(entry => entry.kind === 'warning').map(entry => entry.name),
+    [],
+  );
+  const globals = [
+    ...entries(await open('context.getVariable(name);\n|')).values(),
+  ];
+  assert.deepEqual(
+    globals.filter(entry => entry.kind === 'warning').map(entry => entry.name),
+    [],
+  );
+  // Without known members the words are the only help
+  includesAll(completions(await open('var total;\nJSON.parse(text).|')), [
+    'total',
+  ]);
+});
+
 test('built-ins beyond ES5 are completed where Rhino has them', async () => {
   const always = (name: string) => {
     const results = (rhinoData.tests as Record<string, Record<string, string>>)[
@@ -248,6 +292,51 @@ test('flow variables come from the docs and the bundle', async () => {
   includesAll(set, ['order.currency', 'request.header.']);
   // Apigee ignores writes to client.ip
   includesNone(set, ['client.ip']);
+});
+
+test('flow variables show their start of names and what sets them', async () => {
+  const session = await open("context.getVariable('|');");
+  const variables = entries(session);
+  const shown = (name: string) => {
+    const entry = variables.get(name);
+    return [entry?.kind, entry?.labelDetails?.description];
+  };
+  assert.deepEqual(shown('request.header.'), ['module', undefined]);
+  assert.deepEqual(variables.get('request.header.')?.commitCharacters, []);
+  assert.deepEqual(shown('stockResponse.header.'), ['module', 'SC-Stock']);
+  assert.deepEqual(shown('request.verb'), ['string', undefined]);
+  assert.deepEqual(shown('client.ip'), ['string', 'read-only']);
+  assert.deepEqual(shown('order.currency'), ['string', 'AM-Vars']);
+  assert.deepEqual(shown('verifyapikey.VA-Key.client_id'), [
+    'string',
+    'VA-Key',
+  ]);
+  assert.deepEqual(shown('stockResponse.content'), ['string', 'SC-Stock']);
+  assert.deepEqual(shown('reviews.total'), ['string', 'util.js']);
+  const written = entries(
+    await open(
+      "context.setVariable('client.ip', '');\ncontext.getVariable('|');",
+    ),
+  );
+  assert.equal(
+    written.get('client.ip')?.labelDetails?.description,
+    'read-only · main.js',
+  );
+  // Details of a start of names keep their documentation
+  const { service, file, position } = session;
+  const details = service.getCompletionEntryDetails(
+    file,
+    position,
+    'request.header.',
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  );
+  assert.match(
+    details?.documentation?.map(part => part.text).join('') ?? '',
+    /request\.header\.\{header_name\}/,
+  );
 });
 
 test('flow variables have documentation and definitions', async () => {

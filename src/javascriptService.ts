@@ -54,6 +54,42 @@ const policyPrefixSet = new Set(
 /** Built-ins that Rhino lacks, which lib.es5.d.ts declares nonetheless. */
 const hiddenGlobals = new Set(reportedGlobals);
 
+/** Built-in constructors, which completions show as classes. */
+const constructors = new Set([
+  'Array',
+  'Boolean',
+  'Date',
+  'Error',
+  'EvalError',
+  'Function',
+  'Number',
+  'Object',
+  'RangeError',
+  'ReferenceError',
+  'RegExp',
+  'Request',
+  'String',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+  'XML',
+]);
+
+/** Built-in objects that only group functions, shown as modules. */
+const namespaces = new Set(['JSON', 'Math']);
+
+/** The objects and functions that Apigee adds to Rhino's globals. */
+const apigeeGlobals = new Set([
+  'context',
+  'crypto',
+  'httpClient',
+  'print',
+  'properties',
+  'request',
+  'Request',
+  'response',
+]);
+
 /** Keywords of syntax that Rhino does not compile in any languageVersion. */
 const hiddenKeywords = new Set([
   'async',
@@ -73,6 +109,8 @@ const setVariableCalls = /\bsetVariable\s*\(\s*(['"])([^'"\\\r\n]+)\1/g;
 const bundleLifetime = 2000;
 /** How many script language services stay in memory. */
 const maximumPrograms = 30;
+/** How many sources of a flow variable its completion names. */
+const maximumSources = 2;
 
 /** Uses forward slashes, which TypeScript's file names use on all platforms. */
 const normalize = (file: string) => file.replace(/\\/g, '/');
@@ -128,26 +166,49 @@ export function rhinoSyntaxDiagnostics<
     : [...diagnostics];
 }
 
+/** Where a flow variable comes from, and what completions show of it. */
+type Origin = {
+  /** The policy or script of the bundle that sets the variable. */
+  source?: string;
+  location?: Location;
+  /** Whether the name is the start of names, such as `request.header.`. */
+  prefix?: boolean;
+};
+
+/** A flow variable with its documentation and definitions. */
+type Variable = {
+  docs: string[];
+  writable: boolean;
+  locations: Location[];
+  sources: string[];
+  prefix: boolean;
+};
+
 /** Flow variables with their documentation and definitions. */
 class Variables {
-  readonly entries = new Map<
-    string,
-    { docs: string[]; writable: boolean; locations: Location[] }
-  >();
+  readonly entries = new Map<string, Variable>();
 
-  add(name: string, docs: string, location?: Location): void {
+  add(name: string, docs: string, origin: Origin = {}): void {
     if (!name || /[\s'"\\]/.test(name)) return;
+    const prefix = origin.prefix === true;
     let variable = this.entries.get(name);
     if (!variable) {
       variable = {
         docs: [],
         writable: !isReadOnlyVariable(name),
         locations: [],
+        sources: [],
+        prefix,
       };
       this.entries.set(name, variable);
     }
+    // A name that is also complete on its own is no prefix
+    variable.prefix &&= prefix;
     if (docs && !variable.docs.includes(docs)) variable.docs.push(docs);
-    if (location) variable.locations.push(location);
+    if (origin.location) variable.locations.push(origin.location);
+    if (origin.source && !variable.sources.includes(origin.source)) {
+      variable.sources.push(origin.source);
+    }
   }
 
   /**
@@ -158,11 +219,11 @@ class Variables {
     pattern: string,
     entry: Entry,
     note?: string,
-    location?: Location,
+    origin: Origin = {},
   ): void {
     const index = pattern.search(placeholder);
     if (index < 0) {
-      this.add(pattern, describe(entry, note), location);
+      this.add(pattern, describe(entry, note), origin);
     } else if (index > 0) {
       this.add(
         pattern.slice(0, index),
@@ -170,7 +231,7 @@ class Variables {
           { ...entry, description: `\`${pattern}\`: ${entry.description}` },
           note,
         ),
-        location,
+        { ...origin, prefix: true },
       );
     }
   }
@@ -487,6 +548,27 @@ export class ScriptProgram {
     return docs.length ? [...new Set(docs)].join('\n\n---\n\n') : undefined;
   }
 
+  /**
+   * How completions show a flow variable: whether it starts other names, and
+   * a short note of whether it is read-only and what sets it in the bundle.
+   */
+  variableLabel(
+    name: string,
+  ): { prefix: boolean; description?: string } | undefined {
+    const variable =
+      this.bundle.variables.entries.get(name) ?? core().entries.get(name);
+    if (!variable) return undefined;
+    const sources = this.bundle.variables.entries.get(name)?.sources ?? [];
+    const shown =
+      sources.length > maximumSources
+        ? `${sources.slice(0, maximumSources).join(', ')}, …`
+        : sources.join(', ');
+    const description = [variable.writable ? '' : 'read-only', shown]
+      .filter(Boolean)
+      .join(' · ');
+    return { prefix: variable.prefix, description: description || undefined };
+  }
+
   /** Where a flow variable is set in the bundle, for Go to Definition. */
   variableLocations(name: string): Location[] {
     return this.bundle.variables.entries.get(name)?.locations ?? [];
@@ -747,7 +829,7 @@ export class ScriptServices {
             entry.name.replaceAll('{policy_name}', policy.name),
             entry,
             `Set by the ${label}.`,
-            policy.nameSpan,
+            { source: policy.name, location: policy.nameSpan },
           );
         }
       }
@@ -770,14 +852,20 @@ export class ScriptServices {
           name,
           entry,
           specific ? `Set by the ${label}.` : `Set by ${policy.kind} policies.`,
-          specific ? policy.nameSpan : undefined,
+          {
+            source: policy.name,
+            location: specific ? policy.nameSpan : undefined,
+          },
         );
       }
       for (const variable of configuredVariables(policy.kind, policy.root!)) {
         variables.add(variable.name, `Set by the ${label}.`, {
-          file: policy.file,
-          start: variable.start,
-          length: variable.end - variable.start,
+          source: policy.name,
+          location: {
+            file: policy.file,
+            start: variable.start,
+            length: variable.end - variable.start,
+          },
         });
       }
     }
@@ -787,9 +875,12 @@ export class ScriptServices {
           set.name,
           `Set by the script ${path.basename(script.file)}.`,
           {
-            file: script.file,
-            start: set.start,
-            length: set.name.length,
+            source: path.basename(script.file),
+            location: {
+              file: script.file,
+              start: set.start,
+              length: set.name.length,
+            },
           },
         );
       }
@@ -818,19 +909,78 @@ export class ScriptServices {
     ...args: Parameters<ts.LanguageService['getCompletionsAtPosition']>
   ): ts.WithMetadata<ts.CompletionInfo> | undefined {
     const result = program.service.getCompletionsAtPosition(...args);
-    if (!result || result.isMemberCompletion) return result;
+    if (!result) return result;
+    const kinds = this.typescript.ScriptElementKind;
+    if (result.isMemberCompletion) {
+      // JavaScript lists the script's words as guesses, even for known types
+      const members = result.entries.filter(
+        entry => entry.kind !== kinds.warning,
+      );
+      return members.length ? { ...result, entries: members } : result;
+    }
+    const entries: ts.CompletionEntry[] = [];
+    for (const entry of result.entries) {
+      const declared = entry.kindModifiers?.split(',').includes('declare');
+      // Outside members, the scope has all names: words are property names
+      if (entry.kind === kinds.warning) continue;
+      if (entry.kind === kinds.keyword) {
+        if (
+          hiddenKeywords.has(entry.name) ||
+          (entry.name === 'let' && program.letUnsupported)
+        ) {
+          continue;
+        }
+      } else if (
+        hiddenGlobals.has(entry.name) &&
+        (entry.name === 'globalThis' || declared)
+      ) {
+        continue;
+      }
+      entries.push(this.labelEntry(program, entry, declared === true));
+    }
+    return { ...result, entries };
+  }
+
+  /**
+   * Gives completions the icon and note of what they are: classes and
+   * modules for built-ins, Apigee for its objects, and for flow variables
+   * a module for the start of names and what sets them.
+   */
+  private labelEntry(
+    program: ScriptProgram,
+    entry: ts.CompletionEntry,
+    declared: boolean,
+  ): ts.CompletionEntry {
+    const kinds = this.typescript.ScriptElementKind;
+    if (entry.kind === kinds.string) {
+      const label = program.variableLabel(entry.name);
+      if (!label) return entry;
+      return {
+        ...entry,
+        ...(label.prefix
+          ? { kind: kinds.moduleElement, commitCharacters: [] }
+          : {}),
+        ...(label.description
+          ? { labelDetails: { description: label.description } }
+          : {}),
+      };
+    }
+    if (!declared || entry.kind !== kinds.variableElement) {
+      return declared && apigeeGlobals.has(entry.name)
+        ? { ...entry, labelDetails: { description: 'Apigee' } }
+        : entry;
+    }
+    const kind = constructors.has(entry.name)
+      ? kinds.classElement
+      : namespaces.has(entry.name)
+        ? kinds.moduleElement
+        : entry.kind;
     return {
-      ...result,
-      entries: result.entries.filter(entry =>
-        entry.kind === this.typescript.ScriptElementKind.keyword
-          ? !hiddenKeywords.has(entry.name) &&
-            !(entry.name === 'let' && program.letUnsupported)
-          : !(
-              hiddenGlobals.has(entry.name) &&
-              (entry.name === 'globalThis' ||
-                entry.kindModifiers?.split(',').includes('declare'))
-            ),
-      ),
+      ...entry,
+      kind,
+      ...(apigeeGlobals.has(entry.name)
+        ? { labelDetails: { description: 'Apigee' } }
+        : {}),
     };
   }
 
