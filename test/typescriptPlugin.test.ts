@@ -280,6 +280,7 @@ test('flow variables come from the docs and the bundle', async () => {
   includesAll(get, [
     'request.verb',
     'proxy.pathsuffix',
+    'ai.llm.request.model.name',
     'request.header.',
     'verifyapikey.VA-Key.client_id',
     'apigee.metrics.policy.AM-Vars.timeTaken',
@@ -287,8 +288,8 @@ test('flow variables come from the docs and the bundle', async () => {
     'reviews.total',
     'stockResponse.content',
   ]);
-  // Quota variables only apply to Quota policies
-  includesNone(get, ['ratelimit.VA-Key.used.count']);
+  // Quota variables only apply to Quota policies, identity.* to AuthMediation
+  includesNone(get, ['ratelimit.VA-Key.used.count', 'identity.issuer']);
   const set = completions(await open("context.setVariable('|', 1);"));
   includesAll(set, ['order.currency', 'request.header.']);
   // Apigee ignores writes to client.ip

@@ -15,6 +15,54 @@
       "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/oauthv2-policy#flowvariables-verifyaccesstokenoperation"
     },
     {
+      "name": "ai.llm.request.format",
+      "type": "String",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "The wire protocol format of the inbound request. Apigee automatically detects the format from the request URI and JSON body (`OPENAI_CHAT_COMPLETIONS`, `GEMINI_GENERATE_CONTENT`, or `ANTHROPIC_MESSAGES`). If Apigee can't detect the format, Apigee falls back to the `defaultFormat` attribute on `<ProxyOperationMode>` in the proxy bundle. Unset if neither applies.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
+      "name": "ai.llm.request.model.name",
+      "type": "String",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "The model ID extracted from the JSON request body. If the model ID is absent from the body, Apigee falls back to the Gemini platform model path or a `/models/id:verb` URL segment (for example, `/v1beta/models/gemini-2.5-flash:generateContent`). Unset if Apigee can't find a model ID.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
+      "name": "ai.llm.request.model.provider",
+      "type": "String",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "The canonical lowercase Model Garden publisher ID resolved from the request or model name (for example, `google`, `openai`, `anthropic`, `meta`, `mistralai`, or `deepseek-ai`). Unset if Apigee can't determine the provider.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
+      "name": "ai.llm.request.params.{key}",
+      "type": "String or Boolean",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "Scalar JSON primitive generation parameters extracted from top-level request body keys and flattened from Gemini's `generationConfig` or `generation_config` object (for example, `ai.llm.request.params.temperature`, `ai.llm.request.params.top_p`, or `ai.llm.request.params.max_tokens`).\n\nRequest structure keys are excluded (such as `model`, `stream`, `messages`, `contents`, `content`, `prompt`, `input`, `tools`, `tool_choice`, `toolConfig`, `system`, `systemInstruction`, `generationConfig`, `safetySettings`, and `anthropic_version`, along with their lowercase and underscore-separated variants). Nested objects and arrays other than `generationConfig` and `generation_config` are skipped. Boolean parameter values keep their boolean type, numbers serialize as strings, and Apigee extracts at most 128 parameters per request.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
+      "name": "ai.llm.request.prompt",
+      "type": "String",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "The user prompt text extracted from the request payload. Unset if no user prompt is present.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
+      "name": "ai.llm.request.streaming",
+      "type": "Boolean",
+      "readOnly": true,
+      "scope": "Proxy request",
+      "description": "Indicates whether the client requested a streaming response. Apigee evaluates streaming signals in the following precedence order:\n\n- A top-level JSON `stream` field (boolean or `\"true\"` or `\"false\"` string). An explicit `false` value overrides URL and header signals.\n- A Gemini API or Gemini platform streaming verb in the URL (`:streamGenerateContent`, `:streamRawPredict`, or `:streamPredict`) or an `alt=sse` query parameter.\n- An `Accept: text/event-stream` request header.\n\nUnset if no streaming signal is present.",
+      "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#ai"
+    },
+    {
       "name": "apigee.metrics.policy.{policy_name}.timeTaken",
       "type": "Integer",
       "readOnly": true,
@@ -2506,6 +2554,96 @@
         "ownDescription": true,
         "fault": true,
         "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/assign-message-policy#fault-variables"
+      }
+    ],
+    "AuthMediation": [
+      {
+        "name": "authprovider.{policy_name}.failure.reason",
+        "type": "String",
+        "readOnly": false,
+        "scope": "Proxy request; target request (for an Egress rule or a TargetEndpoint that holds an auth provider); ServiceCallout execution",
+        "description": "The reason that the AuthMediation policy named POLICY_NAME failed, for example `TokenExpired` or `NO_RESOURCE_MATCH`. Apigee clears the value each time the policy runs. For a target authentication failure, POLICY_NAME is the name of the policy, TargetEndpoint, or ServiceCallout that holds the auth provider, and Apigee doesn't set the variable if that target authentication failure is `AuthManagerInternalError`.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#authprovider"
+      },
+      {
+        "name": "authprovider.{policy_name}.{ATTRIBUTE}",
+        "type": "String",
+        "readOnly": false,
+        "scope": "Proxy request",
+        "description": "Value of the attribute (predefined or custom) named ATTRIBUTE returned by the app key lookup (attributes of the app key, the app, its developer or AppGroup, and the API product) when the Ingress AuthMediation policy named POLICY_NAME grants an API product through an app key. Credentials, reserved attributes (`__apigee_reserved_*`, with or without an `apiproduct.` prefix), and attributes named `failure` or starting with `failure.` are excluded.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#authprovider"
+      },
+      {
+        "name": "identity.provider",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Full resource name of the auth provider that verified the token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.issuer",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Issuer (`iss`) of the verified token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.principal",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Stable identifier of the caller, taken from the claim that the auth provider maps to the principal.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.displayName",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Display name of the caller. Not set if the auth provider doesn't map a display name or if the mapped claim is absent or blank in the token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.groups",
+        "type": "List of strings",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Groups of the caller. Empty if the auth provider doesn't map groups or if the mapped claim is absent or empty in the token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.scopes",
+        "type": "List of strings",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Scopes of the token, taken from the claim that the auth provider maps to scopes (or from `scope`, then `scp`, if not mapped). Empty if the token has no scopes.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.team",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Team of the caller. Not set if the auth provider doesn't map a team or if the mapped claim is absent or blank in the token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.clientId",
+        "type": "String",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "OAuth client ID of the application that requested the token. Not set if the auth provider doesn't map a client ID or if the mapped claim is absent or blank in the token.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
+      },
+      {
+        "name": "identity.custom.{KEY}",
+        "type": "String or list of strings",
+        "readOnly": true,
+        "scope": "Proxy request",
+        "description": "Value of the custom claim mapping named KEY in the auth provider. Not set if the mapped claim is absent in the token or isn't a string or a list of strings.",
+        "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/variables-reference#identity"
       }
     ],
     "BasicAuthentication": [
