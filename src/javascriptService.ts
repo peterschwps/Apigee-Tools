@@ -78,18 +78,6 @@ const constructors = new Set([
 /** Built-in objects that only group functions, shown as modules. */
 const namespaces = new Set(['JSON', 'Math']);
 
-/** The objects and functions that Apigee adds to Rhino's globals. */
-const apigeeGlobals = new Set([
-  'context',
-  'crypto',
-  'httpClient',
-  'print',
-  'properties',
-  'request',
-  'Request',
-  'response',
-]);
-
 /** Keywords of syntax that Rhino does not compile in any languageVersion. */
 const hiddenKeywords = new Set([
   'async',
@@ -109,8 +97,6 @@ const setVariableCalls = /\bsetVariable\s*\(\s*(['"])([^'"\\\r\n]+)\1/g;
 const bundleLifetime = 2000;
 /** How many script language services stay in memory. */
 const maximumPrograms = 30;
-/** How many sources of a flow variable its completion names. */
-const maximumSources = 2;
 
 /** Uses forward slashes, which TypeScript's file names use on all platforms. */
 const normalize = (file: string) => file.replace(/\\/g, '/');
@@ -168,8 +154,8 @@ export function rhinoSyntaxDiagnostics<
 
 /** Where a flow variable comes from, and what completions show of it. */
 type Origin = {
-  /** The policy or script of the bundle that sets the variable. */
-  source?: string;
+  /** The data type that the Apigee reference gives. */
+  type?: string;
   location?: Location;
   /** Whether the name is the start of names, such as `request.header.`. */
   prefix?: boolean;
@@ -180,7 +166,7 @@ type Variable = {
   docs: string[];
   writable: boolean;
   locations: Location[];
-  sources: string[];
+  type?: string;
   prefix: boolean;
 };
 
@@ -197,7 +183,6 @@ class Variables {
         docs: [],
         writable: !isReadOnlyVariable(name),
         locations: [],
-        sources: [],
         prefix,
       };
       this.entries.set(name, variable);
@@ -206,9 +191,7 @@ class Variables {
     variable.prefix &&= prefix;
     if (docs && !variable.docs.includes(docs)) variable.docs.push(docs);
     if (origin.location) variable.locations.push(origin.location);
-    if (origin.source && !variable.sources.includes(origin.source)) {
-      variable.sources.push(origin.source);
-    }
+    variable.type ??= origin.type;
   }
 
   /**
@@ -223,15 +206,17 @@ class Variables {
   ): void {
     const index = pattern.search(placeholder);
     if (index < 0) {
-      this.add(pattern, describe(entry, note), origin);
+      this.add(pattern, describe(entry, note), { ...origin, type: entry.type });
     } else if (index > 0) {
+      // Longer patterns, such as `….values`, have types of their own
+      const direct = pattern.slice(index).replace(placeholder, '') === '';
       this.add(
         pattern.slice(0, index),
         describe(
           { ...entry, description: `\`${pattern}\`: ${entry.description}` },
           note,
         ),
-        { ...origin, prefix: true },
+        { ...origin, prefix: true, type: direct ? entry.type : undefined },
       );
     }
   }
@@ -550,23 +535,18 @@ export class ScriptProgram {
 
   /**
    * How completions show a flow variable: whether it starts other names, and
-   * a short note of whether it is read-only and what sets it in the bundle.
+   * the data type that the Apigee reference gives, if any.
    */
-  variableLabel(
-    name: string,
-  ): { prefix: boolean; description?: string } | undefined {
+  variableLabel(name: string): { prefix: boolean; type?: string } | undefined {
+    const documentedVariable = core().entries.get(name);
     const variable =
-      this.bundle.variables.entries.get(name) ?? core().entries.get(name);
-    if (!variable) return undefined;
-    const sources = this.bundle.variables.entries.get(name)?.sources ?? [];
-    const shown =
-      sources.length > maximumSources
-        ? `${sources.slice(0, maximumSources).join(', ')}, …`
-        : sources.join(', ');
-    const description = [variable.writable ? '' : 'read-only', shown]
-      .filter(Boolean)
-      .join(' · ');
-    return { prefix: variable.prefix, description: description || undefined };
+      this.bundle.variables.entries.get(name) ?? documentedVariable;
+    return (
+      variable && {
+        prefix: variable.prefix,
+        type: variable.type ?? documentedVariable?.type,
+      }
+    );
   }
 
   /** Where a flow variable is set in the bundle, for Go to Definition. */
@@ -829,7 +809,7 @@ export class ScriptServices {
             entry.name.replaceAll('{policy_name}', policy.name),
             entry,
             `Set by the ${label}.`,
-            { source: policy.name, location: policy.nameSpan },
+            { location: policy.nameSpan },
           );
         }
       }
@@ -852,15 +832,11 @@ export class ScriptServices {
           name,
           entry,
           specific ? `Set by the ${label}.` : `Set by ${policy.kind} policies.`,
-          {
-            source: policy.name,
-            location: specific ? policy.nameSpan : undefined,
-          },
+          { location: specific ? policy.nameSpan : undefined },
         );
       }
       for (const variable of configuredVariables(policy.kind, policy.root!)) {
         variables.add(variable.name, `Set by the ${label}.`, {
-          source: policy.name,
           location: {
             file: policy.file,
             start: variable.start,
@@ -875,7 +851,6 @@ export class ScriptServices {
           set.name,
           `Set by the script ${path.basename(script.file)}.`,
           {
-            source: path.basename(script.file),
             location: {
               file: script.file,
               start: set.start,
@@ -942,9 +917,9 @@ export class ScriptServices {
   }
 
   /**
-   * Gives completions the icon and note of what they are: classes and
-   * modules for built-ins, Apigee for its objects, and for flow variables
-   * a module for the start of names and what sets them.
+   * Gives completions the icon of what they are: classes and modules for
+   * built-ins, and a module for the start of flow variable names. Flow
+   * variables also show their data type.
    */
   private labelEntry(
     program: ScriptProgram,
@@ -960,28 +935,16 @@ export class ScriptServices {
         ...(label.prefix
           ? { kind: kinds.moduleElement, commitCharacters: [] }
           : {}),
-        ...(label.description
-          ? { labelDetails: { description: label.description } }
-          : {}),
+        ...(label.type ? { labelDetails: { description: label.type } } : {}),
       };
     }
-    if (!declared || entry.kind !== kinds.variableElement) {
-      return declared && apigeeGlobals.has(entry.name)
-        ? { ...entry, labelDetails: { description: 'Apigee' } }
-        : entry;
+    if (!declared || entry.kind !== kinds.variableElement) return entry;
+    if (constructors.has(entry.name)) {
+      return { ...entry, kind: kinds.classElement };
     }
-    const kind = constructors.has(entry.name)
-      ? kinds.classElement
-      : namespaces.has(entry.name)
-        ? kinds.moduleElement
-        : entry.kind;
-    return {
-      ...entry,
-      kind,
-      ...(apigeeGlobals.has(entry.name)
-        ? { labelDetails: { description: 'Apigee' } }
-        : {}),
-    };
+    return namespaces.has(entry.name)
+      ? { ...entry, kind: kinds.moduleElement }
+      : entry;
   }
 
   getCompletionEntryDetails(
@@ -998,9 +961,14 @@ export class ScriptServices {
       sourceFile && variableArgumentAt(this.typescript, sourceFile, position)
         ? program.variableDocs(entryName)
         : undefined;
-    return docs
-      ? { ...details, documentation: [{ kind: 'text', text: docs }] }
-      : details;
+    if (!docs) return details;
+    // VS Code shows this text in the selected row in place of the label
+    const type = program.variableLabel(entryName)?.type;
+    return {
+      ...details,
+      displayParts: type ? [{ kind: 'text', text: type }] : [],
+      documentation: [{ kind: 'text', text: docs }],
+    };
   }
 
   getQuickInfoAtPosition(

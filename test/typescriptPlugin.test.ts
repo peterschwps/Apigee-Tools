@@ -215,18 +215,19 @@ test('completions show what globals are', async () => {
   const globals = entries(await open('var request2 = 1;\n|'));
   const shown = (name: string) => {
     const entry = globals.get(name);
-    return [entry?.kind, entry?.labelDetails?.description];
+    assert.equal(entry?.labelDetails, undefined, name);
+    return entry?.kind;
   };
-  assert.deepEqual(shown('Array'), ['class', undefined]);
-  assert.deepEqual(shown('Request'), ['class', 'Apigee']);
-  assert.deepEqual(shown('XML'), ['class', undefined]);
-  assert.deepEqual(shown('Math'), ['module', undefined]);
-  assert.deepEqual(shown('JSON'), ['module', undefined]);
-  assert.deepEqual(shown('context'), ['var', 'Apigee']);
-  assert.deepEqual(shown('print'), ['function', 'Apigee']);
-  assert.deepEqual(shown('NaN'), ['var', undefined]);
-  assert.deepEqual(shown('request2'), ['var', undefined]);
-  assert.deepEqual(shown('sumRatings'), ['function', undefined]);
+  assert.equal(shown('Array'), 'class');
+  assert.equal(shown('Request'), 'class');
+  assert.equal(shown('XML'), 'class');
+  assert.equal(shown('Math'), 'module');
+  assert.equal(shown('JSON'), 'module');
+  assert.equal(shown('context'), 'var');
+  assert.equal(shown('print'), 'function');
+  assert.equal(shown('NaN'), 'var');
+  assert.equal(shown('request2'), 'var');
+  assert.equal(shown('sumRatings'), 'function');
 });
 
 test("completions leave out the script's words", async () => {
@@ -294,34 +295,53 @@ test('flow variables come from the docs and the bundle', async () => {
   includesNone(set, ['client.ip']);
 });
 
-test('flow variables show their start of names and what sets them', async () => {
+test('flow variables show their data type and start of names', async () => {
   const session = await open("context.getVariable('|');");
   const variables = entries(session);
   const shown = (name: string) => {
     const entry = variables.get(name);
     return [entry?.kind, entry?.labelDetails?.description];
   };
-  assert.deepEqual(shown('request.header.'), ['module', undefined]);
+  assert.deepEqual(shown('request.verb'), ['string', 'String']);
+  assert.deepEqual(shown('client.ip'), ['string', 'String']);
+  assert.deepEqual(shown('request.header.'), ['module', 'String']);
   assert.deepEqual(variables.get('request.header.')?.commitCharacters, []);
-  assert.deepEqual(shown('stockResponse.header.'), ['module', 'SC-Stock']);
-  assert.deepEqual(shown('request.verb'), ['string', undefined]);
-  assert.deepEqual(shown('client.ip'), ['string', 'read-only']);
-  assert.deepEqual(shown('order.currency'), ['string', 'AM-Vars']);
+  assert.deepEqual(shown('request.headers.names'), ['string', 'Collection']);
+  assert.deepEqual(shown('stockResponse.content'), ['string', 'String']);
+  assert.deepEqual(shown('apigee.metrics.policy.AM-Vars.timeTaken'), [
+    'string',
+    'Integer',
+  ]);
+  // The reference gives no type for the variables of VerifyAPIKey
   assert.deepEqual(shown('verifyapikey.VA-Key.client_id'), [
     'string',
-    'VA-Key',
+    undefined,
   ]);
-  assert.deepEqual(shown('stockResponse.content'), ['string', 'SC-Stock']);
-  assert.deepEqual(shown('reviews.total'), ['string', 'util.js']);
+  assert.deepEqual(shown('order.currency'), ['string', undefined]);
+  assert.deepEqual(shown('reviews.total'), ['string', undefined]);
+  // A script that sets a documented variable does not hide its type
   const written = entries(
     await open(
       "context.setVariable('client.ip', '');\ncontext.getVariable('|');",
     ),
   );
-  assert.equal(
-    written.get('client.ip')?.labelDetails?.description,
-    'read-only · main.js',
-  );
+  assert.equal(written.get('client.ip')?.labelDetails?.description, 'String');
+  // The selected row shows the details' text in place of the label
+  const header = (name: string) =>
+    session.service
+      .getCompletionEntryDetails(
+        session.file,
+        session.position,
+        name,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      )
+      ?.displayParts.map(part => part.text)
+      .join('');
+  assert.equal(header('client.ip'), 'String');
+  assert.equal(header('order.currency'), '');
   // Details of a start of names keep their documentation
   const { service, file, position } = session;
   const details = service.getCompletionEntryDetails(
@@ -354,6 +374,12 @@ test('flow variables have documentation and definitions', async () => {
     undefined,
   );
   const docs = details?.documentation?.map(part => part.text).join('') ?? '';
+  // The text of the reference, word for word
+  assert.ok(
+    docs.startsWith(
+      'The HTTP verb used for the request. For example, `GET`, `PUT`, and `DELETE`.',
+    ),
+  );
   assert.match(
     docs,
     /\[Apigee reference\]\(https:\/\/docs\.cloud\.google\.com\//,
