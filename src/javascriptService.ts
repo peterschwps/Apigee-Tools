@@ -1293,17 +1293,21 @@ export class ScriptServices {
     const [definition] =
       program.service.getDefinitionAtPosition(fileName, position) ?? [];
     if (definition?.fileName === program.declaration) {
-      return { ...info, displayParts: [] };
+      return { ...info, displayParts: [], canIncreaseVerbosityLevel: false };
     }
     if (definition?.fileName !== this.declarationsFile) return info;
     const described = this.describeObject(info, {
       container: definition.containerName,
       name: definition.name,
     });
-    // Of Apigee's objects, only signatures say more than the code
-    return described === info || signatureKinds.has(info.kind)
-      ? described
-      : { ...described, displayParts: [] };
+    if (described === info) return info;
+    return {
+      ...described,
+      // Of Apigee's objects, only signatures say more than the code
+      displayParts: signatureKinds.has(info.kind) ? described.displayParts : [],
+      // Expanding the types would show those that only serve completions
+      canIncreaseVerbosityLevel: false,
+    };
   }
 
   /** The interface and name of a symbol that Apigee's object model declares. */

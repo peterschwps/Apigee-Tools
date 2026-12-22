@@ -603,6 +603,33 @@ test("hovers describe Apigee's objects and methods", async () => {
   assert.equal((await hoverAt('var to|tal = 1;')).header, 'var total: number');
 });
 
+test("hovers of Apigee's names do not expand their types", async () => {
+  const expandable = async (code: string) => {
+    const { service, file, position } = await open(code);
+    const hover = (
+      service.getQuickInfoAtPosition as (
+        file: string,
+        position: number,
+        maximumLength?: number,
+        verbosityLevel?: number,
+      ) => ts.QuickInfo | undefined
+    )(file, position, 500, 0);
+    assert.ok(hover, code);
+    return hover.canIncreaseVerbosityLevel ?? false;
+  };
+  for (const code of [
+    "context.get|Variable('request.verb');",
+    'cont|ext.flow;',
+    'crypto.getS|HA1();',
+    'var limit = properties.li|mit;',
+    "context.getVariable('request.ve|rb');",
+  ]) {
+    assert.equal(await expandable(code), false, code);
+  }
+  // The script's own names still expand
+  assert.equal(await expandable('var my|Response = response;'), true);
+});
+
 test('policy types are named as the docs spell them', () => {
   assert.deepEqual(
     [
