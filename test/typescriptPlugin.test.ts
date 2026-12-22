@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import ts from 'typescript6';
 import rhinoData from '../data/javascript/rhino.json';
 import * as serviceModule from '../src/javascriptService';
+import { policyTypeName } from '../src/policyNames';
 import init from '../src/typescriptPlugin';
 
 let root: string;
@@ -57,8 +58,13 @@ type Session = {
 /**
  * Writes a bundle whose main.js holds the code, with `|` marking the cursor,
  * and wraps a project language service with the plugin as tsserver does.
+ * Further files are named by their path in apiproxy.
  */
-async function open(code: string, script = 'main.js'): Promise<Session> {
+async function open(
+  code: string,
+  script = 'main.js',
+  files: Record<string, string> = {},
+): Promise<Session> {
   const bundle = path.join(root, `bundle-${bundles++}`, 'apiproxy');
   await mkdir(path.join(bundle, 'policies'), { recursive: true });
   await mkdir(path.join(bundle, 'resources', 'jsc'), { recursive: true });
@@ -66,6 +72,10 @@ async function open(code: string, script = 'main.js'): Promise<Session> {
     await writeFile(path.join(bundle, 'policies', name), xml);
   }
   await writeFile(path.join(bundle, 'resources', 'jsc', 'util.js'), utilities);
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(bundle, name)), { recursive: true });
+    await writeFile(path.join(bundle, name), text);
+  }
   const position = code.indexOf('|');
   const text = code.replace('|', '');
   const file = path.join(bundle, 'resources', 'jsc', script);
@@ -383,7 +393,7 @@ test('flow variables have documentation and definitions', async () => {
   );
   assert.match(
     docs,
-    /\[Apigee reference\]\(https:\/\/docs\.cloud\.google\.com\//,
+    /\n\n\[Apigee Docs ↗\]\(https:\/\/docs\.cloud\.google\.com\/\S+#request\)$/,
   );
   const hover = service.getQuickInfoAtPosition(file, position);
   assert.equal(hover?.documentation?.map(part => part.text).join(''), docs);
@@ -411,7 +421,7 @@ test('properties come from the policies that run the script', async () => {
   );
   assert.match(
     hover?.documentation?.map(part => part.text).join('') ?? '',
-    /`5` in JS-Main/,
+    /^Set to `5` by the `JavaScript` policy `JS-Main`\.\n\n\[Apigee Docs ↗\]\(\S+#properties-object\)$/,
   );
   const [place] =
     usage.service.getDefinitionAndBoundSpan(usage.file, usage.position)
@@ -450,8 +460,8 @@ test('Apigee names cannot be renamed', async () => {
   assert.equal(service.getRenameInfo(file, position).canRename, false);
   const hover = service.getQuickInfoAtPosition(file, position);
   assert.match(
-    hover?.displayParts?.map(part => part.text).join('') ?? '',
-    /context: ApigeeContext/,
+    hover?.documentation?.map(part => part.text).join('') ?? '',
+    /^An object that provides access to message context\./,
   );
 });
 
@@ -519,4 +529,155 @@ test('the extension package ships the plugin and no other dependencies', async (
     ],
   );
   assert.ok(files.includes('data/javascript/apigee.d.ts'));
+});
+
+/** The header and text of the hover at the cursor. */
+async function hoverAt(code: string, files?: Record<string, string>) {
+  const { service, file, position, logs } = await open(code, 'main.js', files);
+  const hover = service.getQuickInfoAtPosition(file, position);
+  assert.deepEqual(logs, []);
+  const join = (parts: readonly { text: string }[] | undefined) =>
+    parts?.map(part => part.text).join('');
+  return {
+    header: join(hover?.displayParts),
+    text: join(hover?.documentation),
+    tags: hover?.tags ?? [],
+  };
+}
+
+const docs = 'https://docs.cloud.google.com/apigee/docs/api-platform/reference';
+
+test('hovers show a description and a link to the docs', async () => {
+  const variable = (name: string) =>
+    hoverAt(`context.getVariable('${name.slice(0, 3)}|${name.slice(3)}');`);
+  const hover = (text: string, link: string) => ({
+    header: '',
+    text: `${text}\n\n[Apigee Docs ↗](${docs}/${link})`,
+    tags: [],
+  });
+  assert.deepEqual(
+    await variable('response.content'),
+    hover(
+      'Payload content of the response message returned by the target.',
+      'variables-reference#response',
+    ),
+  );
+  assert.deepEqual(
+    await variable('order.currency'),
+    hover(
+      'Set by the `AssignMessage` policy `AM-Vars`.',
+      'policies/assign-message-policy#assignvariable',
+    ),
+  );
+  assert.deepEqual(
+    await variable('reviews.total'),
+    hover(
+      'Set by the script `util.js`.',
+      'javascript-object-model#contextobjectreference-contextobjectmethods',
+    ),
+  );
+  // Many policies have a fault.name; the variables reference describes it
+  assert.match(
+    (await variable('fault.name')).text ?? '',
+    /^The name of the fault,[^[]*\[Apigee Docs ↗\]\(\S+#fault\)$/,
+  );
+});
+
+test("hovers describe Apigee's objects and methods", async () => {
+  assert.deepEqual(await hoverAt("context.get|Variable('request.verb');"), {
+    header: 'getVariable(name: string): any',
+    text: `Retrieves the value of a pre-defined or custom variable. Returns \`null\` if the variable is not set.\n\n[Apigee Docs ↗](${docs}/javascript-object-model#contextobjectreference-contextobjectmethods)`,
+    tags: [],
+  });
+  assert.equal(
+    (await hoverAt("pri|nt('x');")).header,
+    'print(...values: any[]): void',
+  );
+  const response = await hoverAt('var status = resp|onse;');
+  assert.equal(response.header, '');
+  assert.match(response.text ?? '', /#request-response-objects\)$/);
+  // Rhino's built-ins and the script's own names keep their hovers
+  const find = await hoverAt('[1].fi|nd(Boolean);');
+  assert.match(find.header ?? '', /^\(method\) Array<number>\.find/);
+  assert.doesNotMatch(find.text ?? '', /Apigee Docs/);
+  assert.equal((await hoverAt('var to|tal = 1;')).header, 'var total: number');
+});
+
+test('policy types are named as the docs spell them', () => {
+  assert.deepEqual(
+    [
+      'Javascript',
+      'JSONToXML',
+      'XMLToJSON',
+      'Script',
+      'XSL',
+      'MessageValidation',
+      'AssignMessage',
+    ].map(policyTypeName),
+    [
+      'JavaScript',
+      'JSONtoXML',
+      'XMLtoJSON',
+      'PythonScript',
+      'XSLTransform',
+      'SOAPMessageValidation',
+      'AssignMessage',
+    ],
+  );
+});
+
+test('only what can set a variable in the bundle offers it', async () => {
+  const assign = (name: string, variable: string, attributes = '') =>
+    `<AssignMessage name="${name}"${attributes}><AssignVariable><Name>${variable}</Name><Value>1</Value></AssignVariable></AssignMessage>`;
+  const steps = [
+    'JS-Main',
+    'VA-Key',
+    'AM-Off',
+    'AM-On',
+    'OA-Verify',
+    'GI-Token',
+  ].map(name => `<Step><Name>${name}</Name></Step>`);
+  const files = {
+    'proxies/default.xml': `<ProxyEndpoint name="default"><PreFlow name="PreFlow"><Request>${steps.join('')}</Request></PreFlow></ProxyEndpoint>`,
+    'policies/AM-On.xml': assign('AM-On', 'assigned.on'),
+    'policies/AM-Off.xml': assign('AM-Off', 'assigned.off', ' enabled="false"'),
+    'policies/AM-Loose.xml': assign('AM-Loose', 'assigned.loose'),
+    'policies/OA-Verify.xml':
+      '<OAuthV2 name="OA-Verify"><Operation>VerifyAccessToken</Operation></OAuthV2>',
+    'policies/GI-Token.xml':
+      '<GetOAuthV2Info name="GI-Token"><AccessToken ref="request.header.token"/></GetOAuthV2Info>',
+    'resources/jsc/unused.js': "context.setVariable('script.unused', 1);",
+    'resources/jsc/util.js': [
+      "// context.setVariable('script.comment', 1);",
+      `var text = "context.setVariable('script.string', 1)";`,
+      "other.setVariable('script.other', 1);",
+      "context.setVariable('script.dynamic.' + text, 1);",
+      "context.setVariable('script.real', 1);",
+    ].join('\n'),
+  };
+  const names = completions(
+    await open("context.getVariable('|');", 'main.js', files),
+  );
+  includesAll(names, [
+    'assigned.on',
+    'script.real',
+    'organization_name',
+    'verifyapikey.VA-Key.client_id',
+    'oauthv2accesstoken.GI-Token.scope',
+    'oauthV2.OA-Verify.failed',
+  ]);
+  includesNone(names, [
+    'assigned.off',
+    'assigned.loose',
+    'order.currency',
+    'script.comment',
+    'script.string',
+    'script.other',
+    'script.dynamic.',
+    'script.unused',
+    'oauthv2accesstoken.OA-Verify.access_token',
+    'oauthv2authcode.OA-Verify.code',
+    'oauthv2refreshtoken.GI-Token.scope',
+    'oauthv2client.GI-Token.client_id',
+  ]);
 });

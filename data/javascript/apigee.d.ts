@@ -2,6 +2,10 @@
 // Apigee's object model, and the built-ins beyond ES5 that Rhino 1.7.13
 // provides in every languageVersion. The lint rules and these declarations
 // share data/javascript/rhino.json and the runtime checks in docs/javascript.md.
+// Descriptions of the object model quote the Apigee documentation by Google,
+// licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), and
+// add what checks on Apigee X showed:
+// https://docs.cloud.google.com/apigee/docs/api-platform/reference/javascript-object-model
 
 // Built-ins beyond ES5 that work in every languageVersion
 
@@ -239,11 +243,11 @@ interface ApigeeRequestMessage {
   readonly path: string;
   /** Path with the query string. */
   readonly uri: string;
-  /** HTTP verb, such as `GET`. */
+  /** The HTTP verb (GET, POST, PUT, DELETE, PATCH, etc.) associated with the request. */
   method: string;
-  /** Headers by name. */
+  /** HTTP request headers as a mapping of String => List. Assigning a string sets the header. */
   headers: ApigeeHeaders;
-  /** Query parameters by name. */
+  /** The request message query parameters as a mapping of String => List. */
   queryParams: ApigeeQueryParams;
   /** The payload; assign a string to replace it. */
   get body(): ApigeeMessageContent;
@@ -266,9 +270,9 @@ interface ApigeeStatus {
 
 /** A response message: `response`, `context.proxyResponse`, `context.targetResponse`, or an `httpClient` response. */
 interface ApigeeResponseMessage {
-  /** Headers by name. */
+  /** The HTTP headers of the response message as a mapping of String => List. Assigning a string sets the header. */
   headers: ApigeeHeaders;
-  /** Status code and reason phrase. */
+  /** The status code with status message as a property. Both status code and status message are available as properties. */
   readonly status: ApigeeStatus;
   /** The payload; assign a string to replace it. */
   get content(): ApigeeMessageContent;
@@ -282,35 +286,35 @@ interface ApigeeSession {
 
 /** The transaction: flow variables and the four messages. */
 interface ApigeeContext {
-  /** The endpoint and side of the flow that runs the script. */
+  /** The flow property is a string that identifies the current API proxy flow: `PROXY_REQ_FLOW`, `PROXY_RESP_FLOW`, `TARGET_REQ_FLOW`, or `TARGET_RESP_FLOW`. */
   readonly flow:
     | 'PROXY_REQ_FLOW'
     | 'PROXY_RESP_FLOW'
     | 'TARGET_REQ_FLOW'
     | 'TARGET_RESP_FLOW';
-  /** Values shared with the other JavaScript policies of the transaction; missing names give undefined. */
+  /** A map of name/value pairs that can be used to pass objects between two policies executing within the same message context. Missing names give `undefined`. */
   readonly session: ApigeeSession;
-  /** The request from the client app to the proxy. */
+  /** The inbound request message received from the requesting client. */
   readonly proxyRequest: ApigeeRequestMessage;
-  /** The response from the proxy to the client app; undefined in request flows. */
+  /** The outbound response message returned to the requesting client. It is `undefined` in request flows. */
   readonly proxyResponse: ApigeeResponseMessage;
-  /** The request from the proxy to the backend; it exists in proxy request flows already. */
+  /** The outbound request message sent to the backend service. It exists in proxy request flows already. */
   readonly targetRequest: ApigeeRequestMessage;
-  /** The response from the backend; undefined in request flows. */
+  /** An object that represents the inbound target response message (from the backend service to the API proxy). It is `undefined` in request flows. */
   readonly targetResponse: ApigeeResponseMessage;
   /**
-   * Returns the value of a flow variable, or null if it is not set.
+   * Retrieves the value of a pre-defined or custom variable. Returns `null` if the variable is not set.
    * @param name Name of the flow variable, such as `request.verb`.
    */
   getVariable(name: ApigeeVariableName): any;
   /**
-   * Sets a flow variable. Apigee ignores writes to read-only variables without an error.
+   * Sets the value for a custom variable or for any writable pre-defined variables. Apigee ignores writes to read-only variables without an error.
    * @param name Name of the flow variable.
    * @param value Value to store.
    */
   setVariable(name: ApigeeWritableVariableName, value: any): void;
   /**
-   * Removes a flow variable.
+   * Removes a variable from the context.
    * @param name Name of the flow variable.
    */
   removeVariable(name: ApigeeWritableVariableName): void;
@@ -410,13 +414,13 @@ interface ApigeeCrypto {
   /** Creates a hash with the algorithm. */
   getHash(algorithm: 'MD5' | 'SHA-1' | 'SHA-256' | 'SHA-512'): ApigeeHash;
   /**
-   * Formats a time as text.
+   * Returns a date in string format. In the format, `yyyy` is the year and `dd` the day of the month; `YYYY` and `DD` are the week year and the day of the year.
    * @param format A Java SimpleDateFormat pattern, such as `yyyy-MM-dd'T'HH:mm:ss.SSSZ`; `YYYY` and `DD` are the week year and the day of the year.
    * @param timeZone A Java time zone ID; UTC by default.
    * @param time Milliseconds since 1970; the current time by default.
    */
   dateFormat(format: string, timeZone?: string, time?: number): string;
-  /** Signs a SOAP document with WS-Security and returns the signed document. */
+  /** Signs the SOAP document and returns the signed payload. */
   wsSecRsaSign(payload: string, options: ApigeeWsSecRsaSignOptions): string;
   /** Checks the WS-Security signature of a SOAP document. */
   wsSecRsaValidate(
@@ -427,17 +431,17 @@ interface ApigeeCrypto {
 
 /** A pending `httpClient` call. */
 interface ApigeeExchange {
-  /** Whether no connection could be made; 4xx and 5xx responses are no errors. */
+  /** Returns true if the `httpClient` was unable to connect to the server. HTTP status codes 4xx and 5xx result in `isError()` false, as the connection completed and a valid response code was returned. */
   isError(): boolean;
-  /** Whether the call completed successfully. */
+  /** Returns true if the send was complete and successful. */
   isSuccess(): boolean;
-  /** Whether the call finished, successfully or not. */
+  /** Returns true if the request is complete. */
   isComplete(): boolean;
-  /** Blocks the script until the call finishes; prefer a callback. */
+  /** Pauses the thread until the request is complete (by success or error). Use of `waitForComplete` is not recommended; pass a callback instead. */
   waitForComplete(): void;
-  /** The response after a successful call; undefined after a connection error. */
+  /** Returns the response object if the `httpClient.send()` was complete and successful, and `undefined` after a connection error. */
   getResponse(): ApigeeResponseMessage;
-  /** The error message after a failed call. */
+  /** If the call to `httpClient.send()` resulted in an error, returns the error message as a string. */
   getError(): string;
 }
 
@@ -454,7 +458,7 @@ type ApigeeHttpCallback = (
 /** Asynchronous HTTP calls; each call returns at once. */
 interface ApigeeHttpClient {
   /**
-   * Starts a GET request.
+   * A convenience method for simple HTTP GET requests. It returns at once; the callback gets the response.
    * @param url The URL, or a request built with `new Request()`.
    * @param callback Called with the response or the error when the call finishes.
    */
@@ -469,25 +473,25 @@ interface ApigeeHttpClient {
   send(request: ApigeeRequestMessage): ApigeeExchange;
 }
 
-/** The transaction: flow variables and the four messages. */
+/** An object that provides access to message context. */
 declare var context: ApigeeContext;
 
-/** The request of the current endpoint: `context.proxyRequest` or `context.targetRequest`. */
+/** A shorthand that allows access to the request object: `context.proxyRequest` or `context.targetRequest`, by the flow that runs the script. */
 declare var request: ApigeeRequestMessage;
 
-/** The response of the current endpoint; undefined in request flows. */
+/** A shorthand that allows access to the response object: `context.proxyResponse` or `context.targetResponse`, by the flow that runs the script. It is `undefined` in request flows. */
 declare var response: ApigeeResponseMessage;
 
-/** Hashing, date formatting, and WS-Security helpers. */
+/** Provides various hash functions, date formatting, and WS-Security signatures. */
 declare var crypto: ApigeeCrypto;
 
 /** Asynchronous HTTP calls from the script. */
 declare var httpClient: ApigeeHttpClient;
 
-/** The `<Property>` values of the JavaScript policy by name. */
+/** Allows read access to the configuration properties on the policy. Each value is a list; use `String(properties.name)` before comparing it with `===`. */
 declare var properties: ApigeeProperties;
 
-/** Writes debug output, which the Debug tool shows for the policy. */
+/** A function to emit output, which the Debug tool shows for the policy. */
 declare function print(...values: any[]): void;
 
 /** Creates a request message to send with `httpClient`. */
