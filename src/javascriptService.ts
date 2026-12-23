@@ -6,6 +6,7 @@ import policyVariables from '../data/policy-variables.json';
 import { findBundleRoot } from './bundle';
 import {
   isBundleScript,
+  javascriptPolicy,
   policiesRunning,
   rhinoOnlySyntax,
   type PolicyFile,
@@ -16,6 +17,7 @@ import {
   isReadOnlyVariable,
   reportedGlobals,
 } from './javascriptRules';
+import { policyTypeName } from './policyNames';
 import { parseXml, type XmlNode, type XmlText } from './xml';
 
 type TypeScript = typeof ts;
@@ -54,6 +56,30 @@ const policyPrefixSet = new Set(
 /** Built-ins that Rhino lacks, which lib.es5.d.ts declares nonetheless. */
 const hiddenGlobals = new Set(reportedGlobals);
 
+/** Built-in constructors, which completions show as classes. */
+const constructors = new Set([
+  'Array',
+  'Boolean',
+  'Date',
+  'Error',
+  'EvalError',
+  'Function',
+  'Number',
+  'Object',
+  'RangeError',
+  'ReferenceError',
+  'RegExp',
+  'Request',
+  'String',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+  'XML',
+]);
+
+/** Built-in objects that only group functions, shown as modules. */
+const namespaces = new Set(['JSON', 'Math']);
+
 /** Keywords of syntax that Rhino does not compile in any languageVersion. */
 const hiddenKeywords = new Set([
   'async',
@@ -68,7 +94,6 @@ const hiddenKeywords = new Set([
 
 const placeholder = /\{[^{}]+\}/;
 const variableMethods = /^(?:get|set|remove)Variable$/;
-const setVariableCalls = /\bsetVariable\s*\(\s*(['"])([^'"\\\r\n]+)\1/g;
 /** How long a bundle's policies and scripts count as current. */
 const bundleLifetime = 2000;
 /** How many script language services stay in memory. */
@@ -128,76 +153,200 @@ export function rhinoSyntaxDiagnostics<
     : [...diagnostics];
 }
 
+const referencePages =
+  'https://docs.cloud.google.com/apigee/docs/api-platform/reference/';
+const variablesReference = `${referencePages}variables-reference#`;
+const objectModel = `${referencePages}javascript-object-model#`;
+
+/** A text of a hover with the page of the Apigee docs that it links. */
+type Description = { text: string; link: string };
+
+/** The code of a name in a hover, also for values with backticks. */
+function code(text: string): string {
+  const longest = Math.max(
+    0,
+    ...[...text.matchAll(/`+/g)].map(run => run[0].length),
+  );
+  const fence = '`'.repeat(longest + 1);
+  const space = longest > 0 ? ' ' : '';
+  return `${fence}${space}${text}${space}${fence}`;
+}
+
+const docsLink = (link: string) => `[Apigee Docs ↗](${link})`;
+
+/** Writes descriptions for a hover, each link once below its texts. */
+function render(descriptions: readonly Description[]): string {
+  const texts = new Map<string, Set<string>>();
+  for (const { text, link } of descriptions) {
+    texts.set(link, (texts.get(link) ?? new Set()).add(text));
+  }
+  return [...texts]
+    .flatMap(([link, lines]) => [...lines, docsLink(link)])
+    .join('\n\n');
+}
+
+/** Names a policy with its type as the Apigee docs spell it. */
+const policyLabel = (policy: { kind: string; name: string }) =>
+  `${code(policyTypeName(policy.kind))} policy ${code(policy.name)}`;
+
+/** Where a flow variable comes from, and what completions show of it. */
+type Origin = {
+  /** What the Apigee reference says about the variable. */
+  documented?: Description;
+  /** Which policy or script of the bundle sets the variable. */
+  setter?: Description;
+  /** The data type that the Apigee reference gives. */
+  type?: string;
+  location?: Location;
+  /** Whether the name is the start of names, such as `request.header.`. */
+  prefix?: boolean;
+};
+
+/** A flow variable with its documentation and definitions. */
+type Variable = {
+  documented: Description[];
+  setters: Description[];
+  writable: boolean;
+  locations: Location[];
+  type?: string;
+  prefix: boolean;
+};
+
 /** Flow variables with their documentation and definitions. */
 class Variables {
-  readonly entries = new Map<
-    string,
-    { docs: string[]; writable: boolean; locations: Location[] }
-  >();
+  readonly entries = new Map<string, Variable>();
 
-  add(name: string, docs: string, location?: Location): void {
+  add(name: string, origin: Origin): void {
     if (!name || /[\s'"\\]/.test(name)) return;
+    const prefix = origin.prefix === true;
     let variable = this.entries.get(name);
     if (!variable) {
       variable = {
-        docs: [],
+        documented: [],
+        setters: [],
         writable: !isReadOnlyVariable(name),
         locations: [],
+        prefix,
       };
       this.entries.set(name, variable);
     }
-    if (docs && !variable.docs.includes(docs)) variable.docs.push(docs);
-    if (location) variable.locations.push(location);
+    // A name that is also complete on its own is no prefix
+    variable.prefix &&= prefix;
+    const { documented, setter } = origin;
+    if (
+      documented &&
+      !variable.documented.some(known => known.text === documented.text)
+    ) {
+      variable.documented.push(documented);
+    }
+    if (setter) variable.setters.push(setter);
+    if (origin.location) variable.locations.push(origin.location);
+    variable.type ??= origin.type;
   }
 
   /**
    * Adds a documented name. Placeholders that the bundle does not resolve,
-   * such as `{header_name}`, leave the text before them as a completion.
+   * such as `{header_name}`, leave the text before them as a completion,
+   * which describes the shortest name that starts with it.
    */
-  addPattern(
-    pattern: string,
-    entry: Entry,
-    note?: string,
-    location?: Location,
-  ): void {
+  addPattern(pattern: string, entry: Entry, location?: Location): void {
     const index = pattern.search(placeholder);
     if (index < 0) {
-      this.add(pattern, describe(entry, note), location);
-    } else if (index > 0) {
-      this.add(
-        pattern.slice(0, index),
-        describe(
-          { ...entry, description: `\`${pattern}\`: ${entry.description}` },
-          note,
-        ),
+      this.add(pattern, {
+        documented: { text: entry.description, link: entry.source },
+        type: entry.type,
         location,
-      );
+      });
+      return;
     }
+    const start = pattern.slice(0, index);
+    // Longer patterns, such as `….values`, have types of their own
+    const direct = pattern.slice(index).replace(placeholder, '') === '';
+    const known = this.entries.get(start)?.documented ?? [];
+    const text = `${code(pattern)}: ${entry.description}`;
+    if (direct) known.length = 0;
+    this.add(start, {
+      documented:
+        direct || !known.length ? { text, link: entry.source } : undefined,
+      type: direct ? entry.type : undefined,
+      location,
+      prefix: true,
+    });
   }
 }
 
-/** Documents a flow variable for completion details and hovers. */
-function describe(entry: Entry, note?: string): string {
-  const permission =
-    entry.readOnly === true
-      ? 'read-only'
-      : entry.readOnly === false
-        ? 'read/write'
-        : undefined;
-  const facts = [
-    entry.fault ? 'fault variable' : undefined,
-    entry.type,
-    permission,
-    entry.scope ? `from ${entry.scope}` : undefined,
-  ].filter(Boolean);
-  return [
-    entry.description,
-    note,
-    facts.length ? `*${facts.join(', ')}*` : undefined,
-    `[Apigee reference](${entry.source})`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+/** A name of Apigee's object model with the interface that declares it. */
+type Member = { container: string; name: string };
+
+/** Sections of the object model's page by interface, or by variable name. */
+const objectSections: Record<string, string> = {
+  ApigeeContext: 'contextobjectreference-contextobjectmethods',
+  ApigeeCrypto: 'cryptoobjectreference',
+  ApigeeExchange: 'httpclient.get',
+  ApigeeHash: 'cryptoobjectreference',
+  ApigeeHttpClient:
+    'makingjavascriptcalloutswithhttpclient-httpclientreference',
+  ApigeeMessageContent: 'context.request-child-object-properties',
+  ApigeeRequestMessage: 'context.request-child-object-properties',
+  ApigeeResponseMessage: 'context.response-object-properties',
+  ApigeeStatus: 'context.response-object-properties',
+  ApigeeValueList: 'context.request-child-object-properties',
+  ApigeeWsSecRsaSignOptions: 'cryptoobjectreference-cryptowsSecRsaSign',
+  ApigeeWsSecRsaValidateOptions: 'cryptoobjectreference-cryptowsSecRsaValidate',
+  Request: 'makingjavascriptcalloutswithhttpclient-abouthttpclient',
+  context: 'aboutthejavascriptobjectmodel-thecontextobject',
+  crypto: 'crypto-object-reference',
+  httpClient: 'makingjavascriptcalloutswithhttpclient-abouthttpclient',
+  print: 'print-function',
+  properties: 'properties-object',
+  request: 'request-response-objects',
+  response: 'request-response-objects',
+};
+
+/** Sections of single members that differ from those of their interface. */
+const memberSections: Record<string, string> = {
+  'ApigeeContext.flow': 'contextobjectreference-contextobjectproperties',
+  'ApigeeContext.proxyRequest': 'contextobjectreference-contextobjectchildren',
+  'ApigeeContext.proxyResponse': 'contextobjectreference-contextobjectchildren',
+  'ApigeeContext.session': 'contextobjectreference-contextobjectproperties',
+  'ApigeeContext.targetRequest': 'contextobjectreference-contextobjectchildren',
+  'ApigeeContext.targetResponse':
+    'contextobjectreference-contextobjectchildren',
+  'ApigeeCrypto.dateFormat': 'cryptoobjectreference-cryptodatetimesupport',
+  'ApigeeCrypto.wsSecRsaSign': 'cryptoobjectreference-cryptowsSecRsaSign',
+  'ApigeeCrypto.wsSecRsaValidate':
+    'cryptoobjectreference-cryptowsSecRsaValidate',
+  'ApigeeHttpClient.get': 'httpclient.get',
+};
+
+/** The section that documents a name of the object model, if any. */
+function objectSection({ container, name }: Member): string | undefined {
+  const member = `${container}.${name}`;
+  if (Object.hasOwn(memberSections, member)) return memberSections[member];
+  const owner = container || name;
+  return Object.hasOwn(objectSections, owner)
+    ? objectSections[owner]
+    : undefined;
+}
+
+/** Kinds of names whose hover starts with a signature. */
+const signatureKinds = new Set(['method', 'function', 'construct']);
+
+/**
+ * Shortens the signature of an Apigee method to what a call needs:
+ * `getVariable(name: string): any`.
+ */
+function shortSignature(
+  parts: readonly ts.SymbolDisplayPart[],
+): ts.SymbolDisplayPart[] {
+  const text = parts
+    .map(part => part.text)
+    .join('')
+    .replace(/^\((?:method)\) /, '')
+    .replace(/^function /, '')
+    .replace(/^Apigee\w+\./, '')
+    .replace(/\bApigee(?:Writable)?VariableName\b/g, 'string');
+  return [{ kind: 'text', text }];
 }
 
 /** Declares variable names for `getVariable()` and `setVariable()`. */
@@ -261,71 +410,189 @@ const descendantsNamed = (node: XmlNode, name: string): XmlNode[] =>
 const attributeOf = (node: XmlNode, name: string) =>
   node.attributes.find(attribute => attribute.name === name);
 
+/** A variable that a policy sets, with the docs of the element that names it. */
+type ConfiguredVariable = {
+  name: string;
+  start: number;
+  end: number;
+  link: string;
+};
+
 /** Variables that a policy's configuration names, such as AssignVariable. */
 function configuredVariables(
   kind: string,
   root: XmlNode,
-): Array<{ name: string; start: number; end: number }> {
-  const found: Array<{ name: string; start: number; end: number }> = [];
-  const fromText = (text: XmlText | undefined, name = text?.value) => {
-    if (text && name) found.push({ name, start: text.start, end: text.end });
+): ConfiguredVariable[] {
+  const found: ConfiguredVariable[] = [];
+  const fromText = (
+    page: string,
+    text: XmlText | undefined,
+    name = text?.value,
+  ) => {
+    if (text && name) {
+      found.push({
+        name,
+        start: text.start,
+        end: text.end,
+        link: `${referencePages}policies/${page}`,
+      });
+    }
   };
-  const fromAttribute = (node: XmlNode, attributeName: string, prefix = '') => {
+  const fromAttribute = (
+    page: string,
+    node: XmlNode,
+    attributeName: string,
+    prefix = '',
+  ) => {
     const attribute = attributeOf(node, attributeName);
     if (attribute?.value) {
       found.push({
         name: prefix + attribute.value,
         start: attribute.valueStart ?? attribute.start,
         end: attribute.valueEnd ?? attribute.end,
+        link: `${referencePages}policies/${page}`,
       });
     }
   };
   switch (kind) {
     case 'AssignMessage':
       for (const assign of childrenNamed(root, 'AssignVariable')) {
-        for (const name of childrenNamed(assign, 'Name')) fromText(name.text);
+        for (const name of childrenNamed(assign, 'Name')) {
+          fromText('assign-message-policy#assignvariable', name.text);
+        }
       }
       for (const assignTo of childrenNamed(root, 'AssignTo')) {
-        fromText(assignTo.text);
+        fromText('assign-message-policy#assignto', assignTo.text);
       }
       break;
     case 'ExtractVariables': {
+      const page = 'extract-variables-policy#variableelement';
       const prefixText = childrenNamed(root, 'VariablePrefix')[0]?.text?.value;
       const prefix = prefixText ? `${prefixText}.` : '';
       for (const variable of descendantsNamed(root, 'Variable')) {
-        fromAttribute(variable, 'name', prefix);
+        fromAttribute(page, variable, 'name', prefix);
       }
       for (const pattern of descendantsNamed(root, 'Pattern')) {
         for (const match of pattern.text?.value.matchAll(/\{([^{}]+)\}/g) ??
           []) {
-          fromText(pattern.text, prefix + match[1]);
+          fromText(page, pattern.text, prefix + match[1]);
         }
       }
       break;
     }
     case 'KeyValueMapOperations':
       for (const get of descendantsNamed(root, 'Get')) {
-        fromAttribute(get, 'assignTo');
+        fromAttribute(
+          'key-value-map-operations-policy#GetElement',
+          get,
+          'assignTo',
+        );
       }
       break;
     case 'LookupCache':
       for (const assignTo of childrenNamed(root, 'AssignTo')) {
-        fromText(assignTo.text);
+        fromText('lookup-cache-policy#LookupCache_AssignTo', assignTo.text);
       }
       break;
     case 'ServiceCallout':
       for (const response of childrenNamed(root, 'Response')) {
-        fromText(response.text);
+        fromText('service-callout-policy#response', response.text);
       }
       break;
     case 'JSONToXML':
+      for (const output of childrenNamed(root, 'OutputVariable')) {
+        fromText('json-xml-policy#outputvariable', output.text);
+      }
+      break;
     case 'XMLToJSON':
       for (const output of childrenNamed(root, 'OutputVariable')) {
-        fromText(output.text);
+        fromText('xml-json-policy#outputvariable', output.text);
       }
       break;
   }
   return found;
+}
+
+/** OAuthV2 operations by the section that documents their variables. */
+const oauthOperations: Record<string, readonly string[]> = {
+  'flowvariables-verifyaccesstokenoperation': [
+    'VerifyAccessToken',
+    'VerifyJWTAccessToken',
+  ],
+  'flowvariables-generateauthorizationcodeoperation': [
+    'GenerateAuthorizationCode',
+  ],
+  'flowvariables-generateaccesstokenandrefreshaccesstokenoperations': [
+    'GenerateAccessToken',
+    'GenerateJWTAccessToken',
+    'RefreshAccessToken',
+    'RefreshJWTAccessToken',
+  ],
+  'flowvariables-generateaccesstokenimplicitgrant': [
+    'GenerateAccessTokenImplicitGrant',
+    'GenerateJWTAccessTokenImplicitGrant',
+  ],
+};
+
+/** GetOAuthV2Info elements by the section that documents their variables. */
+const oauthInfoElements: Record<string, string> = {
+  'flowvariables-accesstokenvariables': 'AccessToken',
+  'flowvariables-authorizationcodevariables': 'AuthorizationCode',
+  'flowvariables-clientidvariables': 'ClientId',
+  'flowvariables-refreshtokenvariables': 'RefreshToken',
+};
+
+/**
+ * Whether a policy's configuration lets it set a variable that its type
+ * documents: OAuthV2 by its operation, GetOAuthV2Info by what it reads.
+ */
+function setsDocumented(kind: string, root: XmlNode, entry: Entry): boolean {
+  const section = entry.source.slice(entry.source.indexOf('#') + 1);
+  if (kind === 'OAuthV2' && Object.hasOwn(oauthOperations, section)) {
+    // Without an operation, the grant types decide, which requests name
+    const operation = childrenNamed(root, 'Operation')[0]?.text?.value.trim();
+    return !operation || oauthOperations[section].includes(operation);
+  }
+  if (kind === 'GetOAuthV2Info' && Object.hasOwn(oauthInfoElements, section)) {
+    return childrenNamed(root, oauthInfoElements[section]).length > 0;
+  }
+  return true;
+}
+
+/** The variable names that a script passes to `context.setVariable()`. */
+function variablesSet(
+  typescript: TypeScript,
+  file: string,
+  text: string,
+): BundleScript['sets'] {
+  if (!text.includes('setVariable')) return [];
+  const sourceFile = typescript.createSourceFile(
+    file,
+    text,
+    typescript.ScriptTarget.ES2015,
+    false,
+    typescript.ScriptKind.JS,
+  );
+  const sets: BundleScript['sets'] = [];
+  const open: ts.Node[] = [sourceFile];
+  for (let node = open.pop(); node; node = open.pop()) {
+    if (
+      typescript.isCallExpression(node) &&
+      typescript.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'setVariable' &&
+      typescript.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'context'
+    ) {
+      const [name] = node.arguments;
+      if (name && typescript.isStringLiteralLike(name)) {
+        sets.push({ name: name.text, start: name.getStart(sourceFile) + 1 });
+      }
+    }
+    typescript.forEachChild(node, child => {
+      open.push(child);
+    });
+  }
+  return sets.sort((a, b) => a.start - b.start);
 }
 
 /** A policy file of the bundle with its type and name. */
@@ -353,7 +620,7 @@ type Bundle = {
 type Property = { docs: string[]; locations: Location[] };
 
 /** Ranges of the per-script declaration that belong to a property. */
-type Member = { name: string; start: number; end: number };
+type PropertyRange = { name: string; start: number; end: number };
 
 /**
  * A TypeScript language service for one script: Apigee's object model,
@@ -366,7 +633,7 @@ export class ScriptProgram {
   policies: ScriptPolicy[] = [];
   roots: string[] = [];
   properties = new Map<string, Property>();
-  members: Member[] = [];
+  members: PropertyRange[] = [];
   /** Virtual file with the properties of the policies that run the script. */
   readonly declaration: string;
   letUnsupported = false;
@@ -442,8 +709,10 @@ export class ScriptProgram {
             locations: [],
           };
           const value = (property.text?.value ?? '').replace(/\s+/g, ' ');
+          const shown =
+            value.length > 120 ? `${value.slice(0, 117)}...` : value;
           entry.docs.push(
-            `\`${value.length > 120 ? `${value.slice(0, 117)}...` : value}\` in ${policy.name}`,
+            `Set to ${shown ? code(shown) : 'an empty value'} by the ${policyLabel({ kind: 'Javascript', name: policy.name })}.`,
           );
           entry.locations.push({
             file: policy.file,
@@ -460,7 +729,7 @@ export class ScriptProgram {
     let offset = lines.join('\n').length + 1;
     this.members = [];
     for (const [name, property] of this.properties) {
-      const member = `  /** ${jsDoc(property.docs.join('; '))} */\n  readonly ${JSON.stringify(name)}: ApigeeValueList;`;
+      const member = `  /** ${jsDoc(render(property.docs.map(text => ({ text, link: `${objectModel}properties-object` }))))} */\n  readonly ${JSON.stringify(name)}: ApigeeValueList;`;
       this.members.push({ name, start: offset, end: offset + member.length });
       lines.push(member);
       offset += member.length + 1;
@@ -478,13 +747,40 @@ export class ScriptProgram {
     ];
   }
 
-  /** The documentation of a flow variable that completions offer. */
+  /**
+   * The documentation of a flow variable that completions offer: what the
+   * reference says, or for other variables what sets them in the bundle.
+   */
   variableDocs(name: string): string | undefined {
-    const docs = [
-      ...(this.bundle.variables.entries.get(name)?.docs ?? []),
-      ...(core().entries.get(name)?.docs ?? []),
-    ];
-    return docs.length ? [...new Set(docs)].join('\n\n---\n\n') : undefined;
+    const inBundle = this.bundle.variables.entries.get(name);
+    const general = core().entries.get(name)?.documented ?? [];
+    // Policies repeat variables of the reference, such as fault.name
+    const reference = general.filter(({ link }) =>
+      link.startsWith(variablesReference),
+    );
+    const descriptions = [
+      reference,
+      inBundle?.documented ?? [],
+      general,
+      inBundle?.setters ?? [],
+    ].find(found => found.length > 0);
+    return descriptions && render(descriptions);
+  }
+
+  /**
+   * How completions show a flow variable: whether it starts other names, and
+   * the data type that the Apigee reference gives, if any.
+   */
+  variableLabel(name: string): { prefix: boolean; type?: string } | undefined {
+    const documentedVariable = core().entries.get(name);
+    const variable =
+      this.bundle.variables.entries.get(name) ?? documentedVariable;
+    return (
+      variable && {
+        prefix: variable.prefix,
+        type: variable.type ?? documentedVariable?.type,
+      }
+    );
   }
 
   /** Where a flow variable is set in the bundle, for Go to Definition. */
@@ -550,6 +846,10 @@ export class ScriptServices {
   private readonly virtual = new Map<
     string,
     { text: string; version: number }
+  >();
+  private readonly sets = new Map<
+    string,
+    { version: string; sets: BundleScript['sets'] }
   >();
   private readonly disk = new Map<
     string,
@@ -683,6 +983,48 @@ export class ScriptServices {
     }
   }
 
+  /** The root element of an XML file, or nothing if it does not parse. */
+  private xmlRoot(file: string): XmlNode | undefined {
+    try {
+      return parseXml(this.text(file) ?? '').root;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The policies that can run: those that are enabled and that a flow
+   * attaches. In a bundle whose flows have no steps yet, all count.
+   */
+  private activePolicies(policies: Policy[], flowFiles: string[]): Policy[] {
+    const attached = new Set(
+      flowFiles.flatMap(file => {
+        const root = this.xmlRoot(file);
+        return root
+          ? descendantsNamed(root, 'Step').flatMap(step =>
+              childrenNamed(step, 'Name').map(name => name.text?.value.trim()),
+            )
+          : [];
+      }),
+    );
+    return policies.filter(
+      policy =>
+        attributeOf(policy.root!, 'enabled')?.value?.trim().toLowerCase() !==
+          'false' &&
+        (!attached.size || attached.has(policy.name)),
+    );
+  }
+
+  /** The variables that a script sets, read again when the script changes. */
+  private scriptSets(file: string): BundleScript['sets'] {
+    const version = this.version(file);
+    const cached = this.sets.get(file);
+    if (cached?.version === version) return cached.sets;
+    const sets = variablesSet(this.typescript, file, this.text(file) ?? '');
+    this.sets.set(file, { version, sets });
+    return sets;
+  }
+
   /** Reads the bundle's policies and scripts again once they may have changed. */
   private bundle(root: string): Bundle {
     const cached = this.bundles.get(root);
@@ -690,7 +1032,10 @@ export class ScriptServices {
     if (cached && now - cached.checked < bundleLifetime) return cached;
     const policyFiles = this.list(path.join(root, 'policies'), '.xml');
     const scriptFiles = this.list(path.join(root, 'resources', 'jsc'), '.js');
-    const stamp = [...policyFiles, ...scriptFiles]
+    const flowFiles = ['proxies', 'targets', 'sharedflows'].flatMap(directory =>
+      this.list(path.join(root, directory), '.xml'),
+    );
+    const stamp = [...policyFiles, ...scriptFiles, ...flowFiles]
       .map(file => `${file}@${this.version(file)}`)
       .join('|');
     if (cached && cached.stamp === stamp) {
@@ -700,12 +1045,7 @@ export class ScriptServices {
 
     const policies: Policy[] = [];
     for (const file of policyFiles) {
-      let root: XmlNode | undefined;
-      try {
-        root = parseXml(this.text(file) ?? '').root;
-      } catch {
-        root = undefined;
-      }
+      const root = this.xmlRoot(file);
       if (!root) continue;
       const nameAttribute = attributeOf(root, 'name');
       policies.push({
@@ -725,19 +1065,21 @@ export class ScriptServices {
             : undefined,
       });
     }
+    const active = this.activePolicies(policies, flowFiles);
+    const executed = new Set(
+      active.flatMap(policy =>
+        (javascriptPolicy(policy, root)?.scripts ?? []).map(script =>
+          normalize(script).toLowerCase(),
+        ),
+      ),
+    );
     const scripts: BundleScript[] = scriptFiles.map(file => ({
       file,
-      sets: [...(this.text(file) ?? '').matchAll(setVariableCalls)].map(
-        match => ({
-          name: match[2],
-          start: match.index + match[0].indexOf(match[1]) + 1,
-        }),
-      ),
+      sets: this.scriptSets(file),
     }));
 
     const variables = new Variables();
-    for (const policy of policies) {
-      const label = `${policy.kind} policy ${policy.name}`;
+    for (const policy of active) {
       for (const entry of documented.variables) {
         if (
           entry.name.includes('{policy_name}') &&
@@ -746,7 +1088,6 @@ export class ScriptServices {
           variables.addPattern(
             entry.name.replaceAll('{policy_name}', policy.name),
             entry,
-            `Set by the ${label}.`,
             policy.nameSpan,
           );
         }
@@ -761,37 +1102,45 @@ export class ScriptServices {
         ? documented.policies[policy.kind]
         : []) {
         if (entry.name.includes('{myRequest}') && !requestVariable) continue;
+        if (!setsDocumented(policy.kind, policy.root!, entry)) continue;
         const name = entry.name
           .replaceAll('{policy_name}', policy.name)
           .replaceAll('{calloutResponse}', response)
           .replaceAll('{myRequest}', requestVariable ?? '');
-        const specific = entry.name.includes('{policy_name}');
         variables.addPattern(
           name,
           entry,
-          specific ? `Set by the ${label}.` : `Set by ${policy.kind} policies.`,
-          specific ? policy.nameSpan : undefined,
+          entry.name.includes('{policy_name}') ? policy.nameSpan : undefined,
         );
       }
       for (const variable of configuredVariables(policy.kind, policy.root!)) {
-        variables.add(variable.name, `Set by the ${label}.`, {
-          file: policy.file,
-          start: variable.start,
-          length: variable.end - variable.start,
+        variables.add(variable.name, {
+          setter: {
+            text: `Set by the ${policyLabel(policy)}.`,
+            link: variable.link,
+          },
+          location: {
+            file: policy.file,
+            start: variable.start,
+            length: variable.end - variable.start,
+          },
         });
       }
     }
     for (const script of scripts) {
+      if (!executed.has(script.file.toLowerCase())) continue;
       for (const set of script.sets) {
-        variables.add(
-          set.name,
-          `Set by the script ${path.basename(script.file)}.`,
-          {
+        variables.add(set.name, {
+          setter: {
+            text: `Set by the script ${code(path.basename(script.file))}.`,
+            link: `${objectModel}contextobjectreference-contextobjectmethods`,
+          },
+          location: {
             file: script.file,
             start: set.start,
             length: set.name.length,
           },
-        );
+        });
       }
     }
     const declaration = normalize(
@@ -818,20 +1167,67 @@ export class ScriptServices {
     ...args: Parameters<ts.LanguageService['getCompletionsAtPosition']>
   ): ts.WithMetadata<ts.CompletionInfo> | undefined {
     const result = program.service.getCompletionsAtPosition(...args);
-    if (!result || result.isMemberCompletion) return result;
-    return {
-      ...result,
-      entries: result.entries.filter(entry =>
-        entry.kind === this.typescript.ScriptElementKind.keyword
-          ? !hiddenKeywords.has(entry.name) &&
-            !(entry.name === 'let' && program.letUnsupported)
-          : !(
-              hiddenGlobals.has(entry.name) &&
-              (entry.name === 'globalThis' ||
-                entry.kindModifiers?.split(',').includes('declare'))
-            ),
-      ),
-    };
+    if (!result) return result;
+    const kinds = this.typescript.ScriptElementKind;
+    if (result.isMemberCompletion) {
+      // JavaScript lists the script's words as guesses, even for known types
+      const members = result.entries.filter(
+        entry => entry.kind !== kinds.warning,
+      );
+      return members.length ? { ...result, entries: members } : result;
+    }
+    const entries: ts.CompletionEntry[] = [];
+    for (const entry of result.entries) {
+      const declared = entry.kindModifiers?.split(',').includes('declare');
+      // Outside members, the scope has all names: words are property names
+      if (entry.kind === kinds.warning) continue;
+      if (entry.kind === kinds.keyword) {
+        if (
+          hiddenKeywords.has(entry.name) ||
+          (entry.name === 'let' && program.letUnsupported)
+        ) {
+          continue;
+        }
+      } else if (
+        hiddenGlobals.has(entry.name) &&
+        (entry.name === 'globalThis' || declared)
+      ) {
+        continue;
+      }
+      entries.push(this.labelEntry(program, entry, declared === true));
+    }
+    return { ...result, entries };
+  }
+
+  /**
+   * Gives completions the icon of what they are: classes and modules for
+   * built-ins, and a module for the start of flow variable names. Flow
+   * variables also show their data type.
+   */
+  private labelEntry(
+    program: ScriptProgram,
+    entry: ts.CompletionEntry,
+    declared: boolean,
+  ): ts.CompletionEntry {
+    const kinds = this.typescript.ScriptElementKind;
+    if (entry.kind === kinds.string) {
+      const label = program.variableLabel(entry.name);
+      if (!label) return entry;
+      return {
+        ...entry,
+        ...(label.prefix
+          ? { kind: kinds.moduleElement, commitCharacters: [] }
+          : {}),
+        ...(label.type ? { labelDetails: { description: label.type } } : {}),
+      };
+    }
+    if (!declared || entry.kind !== kinds.variableElement) return entry;
+    if (constructors.has(entry.name)) {
+      return { ...entry, kind: kinds.classElement };
+    }
+    return namespaces.has(entry.name)
+      ? { ...entry, kind: kinds.moduleElement }
+      : entry;
   }
 
   getCompletionEntryDetails(
@@ -839,18 +1235,30 @@ export class ScriptServices {
     ...args: Parameters<ts.LanguageService['getCompletionEntryDetails']>
   ): ts.CompletionEntryDetails | undefined {
     const details = program.service.getCompletionEntryDetails(...args);
-    const [fileName, position, entryName] = args;
-    if (!details || details.kind !== this.typescript.ScriptElementKind.string) {
-      return details;
+    const [fileName, position, entryName, , source] = args;
+    if (!details) return details;
+    if (details.kind !== this.typescript.ScriptElementKind.string) {
+      const symbol = program.service.getCompletionEntrySymbol(
+        fileName,
+        position,
+        entryName,
+        source,
+      );
+      return this.describeObject(details, this.declared(symbol));
     }
     const sourceFile = program.service.getProgram()?.getSourceFile(fileName);
     const docs =
       sourceFile && variableArgumentAt(this.typescript, sourceFile, position)
         ? program.variableDocs(entryName)
         : undefined;
-    return docs
-      ? { ...details, documentation: [{ kind: 'text', text: docs }] }
-      : details;
+    if (!docs) return details;
+    // VS Code shows this text in the selected row in place of the label
+    const type = program.variableLabel(entryName)?.type;
+    return {
+      ...details,
+      displayParts: type ? [{ kind: 'text', text: type }] : [],
+      documentation: [{ kind: 'text', text: docs }],
+    };
   }
 
   getQuickInfoAtPosition(
@@ -870,18 +1278,83 @@ export class ScriptServices {
             start: variable.getStart() + 1,
             length: variable.text.length,
           },
-          displayParts: [
-            { kind: 'stringLiteral', text: JSON.stringify(variable.text) },
-          ],
+          // The code above the hover shows the name already
+          displayParts: [],
           documentation: [{ kind: 'text', text: docs }],
         };
       }
     }
-    return (
+    const info = (
       program.service.getQuickInfoAtPosition as (
         ...args: unknown[]
       ) => ts.QuickInfo | undefined
     )(fileName, position, ...rest);
+    if (!info) return info;
+    const [definition] =
+      program.service.getDefinitionAtPosition(fileName, position) ?? [];
+    if (definition?.fileName === program.declaration) {
+      return { ...info, displayParts: [], canIncreaseVerbosityLevel: false };
+    }
+    if (definition?.fileName !== this.declarationsFile) return info;
+    const described = this.describeObject(info, {
+      container: definition.containerName,
+      name: definition.name,
+    });
+    if (described === info) return info;
+    return {
+      ...described,
+      // Of Apigee's objects, only signatures say more than the code
+      displayParts: signatureKinds.has(info.kind) ? described.displayParts : [],
+      // Expanding the types would show those that only serve completions
+      canIncreaseVerbosityLevel: false,
+    };
+  }
+
+  /** The interface and name of a symbol that Apigee's object model declares. */
+  private declared(symbol: ts.Symbol | undefined): Member | undefined {
+    const declaration = symbol?.declarations?.find(
+      node => node.getSourceFile().fileName === this.declarationsFile,
+    );
+    if (!symbol || !declaration) return undefined;
+    const { parent } = declaration;
+    return {
+      container: this.typescript.isInterfaceDeclaration(parent)
+        ? parent.name.text
+        : '',
+      name: symbol.name,
+    };
+  }
+
+  /**
+   * Describes a member of Apigee's object model with a short signature, its
+   * text, and the link to the docs. Leaves Rhino's built-ins as they are.
+   */
+  private describeObject<
+    T extends {
+      kind: string;
+      displayParts?: ts.SymbolDisplayPart[];
+      documentation?: ts.SymbolDisplayPart[];
+      tags?: ts.JSDocTagInfo[];
+    },
+  >(info: T, member: Member | undefined): T {
+    const section = member && objectSection(member);
+    if (!section) return info;
+    const text = (info.documentation ?? []).map(part => part.text).join('');
+    return {
+      ...info,
+      displayParts: signatureKinds.has(info.kind)
+        ? shortSignature(info.displayParts ?? [])
+        : info.displayParts,
+      documentation: [
+        {
+          kind: 'text',
+          text: [text, docsLink(`${objectModel}${section}`)]
+            .filter(Boolean)
+            .join('\n\n'),
+        },
+      ],
+      tags: [],
+    };
   }
 
   getDefinitionAndBoundSpan(
