@@ -305,7 +305,7 @@ test('a shared flow lists its steps', async () => {
   assert.deepEqual(bands(baseline), [
     [
       'steps',
-      'shared default [Steps: VAK-ApiKey:VerifyAPIKey, SA-PerApp:SpikeArrest, JTP-Request:JSONThreatProtection if request.header.content-type =| "application/json"]',
+      'shared default [Steps: VA-ApiKey:VerifyAPIKey, SA-PerApp:SpikeArrest, JTP-Request:JSONThreatProtection if request.header.content-type =| "application/json"]',
     ],
   ]);
   const [draft] = flowView(await shopModel('audit-draft', 'sharedflows')).maps;
@@ -856,7 +856,7 @@ test('the steps of a flow hook show inline, from its deployed revision', async (
     'p0/request/PreProxyFlowHook',
   );
   assert.deepEqual(pre.steps?.map(stepText), [
-    'VAK-ApiKey:VerifyAPIKey',
+    'VA-ApiKey:VerifyAPIKey',
     'SA-PerApp:SpikeArrest',
     'JTP-Request:JSONThreatProtection if request.header.content-type =| "application/json"',
   ]);
@@ -864,7 +864,7 @@ test('the steps of a flow hook show inline, from its deployed revision', async (
   assert.deepEqual(
     pre.steps?.map(step => baseline.places[step.at].file),
     [
-      'sharedflowbundle/policies/VAK-ApiKey.xml',
+      'sharedflowbundle/policies/VA-ApiKey.xml',
       'sharedflowbundle/policies/SA-PerApp.xml',
       'sharedflowbundle/policies/JTP-Request.xml',
     ],

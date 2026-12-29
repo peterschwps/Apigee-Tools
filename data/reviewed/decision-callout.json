@@ -1,0 +1,9 @@
+{
+  "kind": "policy",
+  "root": "DecisionCallout",
+  "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/decision-callout-policy",
+  "reviewedAt": "2026-12-29",
+  "elements": [
+    { "path": "/DecisionCallout", "complete": false, "source": "https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/decision-callout-policy", "attributes": { "name": { "kind": "free", "required": true } } }
+  ]
+}

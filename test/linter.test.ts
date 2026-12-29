@@ -290,8 +290,12 @@ test('lint reports nothing for an empty or whitespace-only file', () => {
   assert.deepEqual(lint(' \n\t', policyFile, specs), []);
 });
 
-test('AX113 warns on names without the case-sensitive prefix and hyphen of their type', () => {
-  for (const name of ['Limit', 'sa-Limit', 'SA_Limit', 'AM-Limit']) {
+test('AX113 accepts UI prefixes, PO007 aliases and standalone names', () => {
+  for (const name of ['SA-Limit', 'sa.Limit', 'Spike-Limit', 'SpikeArrest']) {
+    const xml = `<SpikeArrest name="${name}"><Rate>10ps</Rate></SpikeArrest>`;
+    assert.deepEqual(lint(xml, policyFile, specs), [], name);
+  }
+  for (const name of ['Limit', 'SA-', 'SA_Limit', 'AM-Limit']) {
     const xml = `<SpikeArrest name="${name}"><Rate>10ps</Rate></SpikeArrest>`;
     const issues = lint(xml, policyFile, specs);
     assert.deepEqual(
@@ -300,7 +304,7 @@ test('AX113 warns on names without the case-sensitive prefix and hyphen of their
       name,
     );
     assert.equal(issues[0].severity, 'warning');
-    assert.match(issues[0].message, /should start with "SA-"/);
+    assert.match(issues[0].message, /Apigee UI uses "SA-"/);
     assert.equal(xml.slice(issues[0].start, issues[0].end), name);
   }
 });

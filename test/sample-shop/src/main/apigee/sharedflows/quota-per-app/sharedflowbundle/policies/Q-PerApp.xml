@@ -3,9 +3,9 @@
     <DisplayName>Q-PerApp</DisplayName>
     <Identifier ref="client_id"/>
     <!-- Limits come from the API product; these values are the fallback -->
-    <Allow count="60" countRef="verifyapikey.VAK-ApiKey.apiproduct.developer.quota.limit"/>
-    <Interval ref="verifyapikey.VAK-ApiKey.apiproduct.developer.quota.interval">1</Interval>
-    <TimeUnit ref="verifyapikey.VAK-ApiKey.apiproduct.developer.quota.timeunit">minute</TimeUnit>
+    <Allow count="60" countRef="verifyapikey.VA-ApiKey.apiproduct.developer.quota.limit"/>
+    <Interval ref="verifyapikey.VA-ApiKey.apiproduct.developer.quota.interval">1</Interval>
+    <TimeUnit ref="verifyapikey.VA-ApiKey.apiproduct.developer.quota.timeunit">minute</TimeUnit>
     <Distributed>true</Distributed>
     <Synchronous>false</Synchronous>
 </Quota>
