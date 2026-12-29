@@ -39,74 +39,74 @@ AX113 checks the root `name` attribute of policies in proxies, shared flows and 
 
 The check accepts a hyphen or a period followed by a nonempty name and ignores prefix case. It also accepts type-specific aliases and standalone names from [apigeelint 2.85.1 PO007](https://github.com/apigee/apigeelint/blob/255b00f9da32b128dfc9dc3f6b621bc533da40d0/lib/package/plugins/PO007-policyNameConventions.js) and its [policy catalogue](https://github.com/apigee/apigeelint/blob/255b00f9da32b128dfc9dc3f6b621bc533da40d0/lib/package/plugins/policyMetaData.json). For example, `AM-SetHeaders`, `am.SetHeaders` and `Build-SetHeaders` pass for Assign Message. `AM_SetHeaders`, `AM-` and `SA-SetHeaders` trigger a warning. AI Decision and Parse Payload use their UI prefixes only.
 
-| Policy in the Apigee UI | XML root | Default prefix |
-| --- | --- | --- |
-| Access Control | `AccessControl` | `AC-` |
-| Access Entity | `AccessEntity` | `AE-` |
-| AI Decision | `DecisionCallout` | `AID-` |
-| Assert Condition | `AssertCondition` | `Assert-` |
-| Assign Message | `AssignMessage` | `AM-` |
-| Basic Authentication | `BasicAuthentication` | `BA-` |
-| CORS | `CORS` | `CORS-` |
-| Data Capture | `DataCapture` | `DC-` |
-| Decode JWS | `DecodeJWS` | `JWS-` |
-| Decode JWT | `DecodeJWT` | `JWT-` |
-| Delete OAuth v2.0 Info | `DeleteOAuthV2Info` | `OAuthV2-` |
-| External Callout | `ExternalCallout` | `EC-` |
-| Extract Variables | `ExtractVariables` | `EV-` |
-| Flow Callout | `FlowCallout` | `FC-` |
-| Generate JWS | `GenerateJWS` | `JWS-` |
-| Generate JWT | `GenerateJWT` | `JWT-` |
-| Generate SAML Assertion | `GenerateSAMLAssertion` | `SAML-` |
-| Get OAuth v2.0 Info | `GetOAuthV2Info` | `OAuthV2-` |
-| GraphQL | `GraphQL` | `GQL-` |
-| HMAC | `HMAC` | `HMAC-` |
-| HTTP Modifier | `HTTPModifier` | `HTTPM-` |
-| Integration Callout | `IntegrationCallout` | `Int-` |
-| Invalidate Cache | `InvalidateCache` | `IC-` |
-| Java Callout | `JavaCallout` | `Java-` |
-| Javascript | `Javascript` | `JS-` |
-| JSON Threat Protection | `JSONThreatProtection` | `JSONTP-` |
-| JSON To XML | `JSONToXML` | `J2X-` |
-| Key Value Map Operations | `KeyValueMapOperations` | `KVM-` |
-| LLM Token Quota | `LLMTokenQuota` | `LTQ-` |
-| Lookup Cache | `LookupCache` | `LC-` |
-| Message Logging | `MessageLogging` | `ML-` |
-| Monetization Limits Check | `MonetizationLimitsCheck` | `MC-` |
-| OAuth v2.0 | `OAuthV2` | `OAuthV2-` |
-| OpenAPI Spec Validation | `OASValidation` | `OAS-` |
-| Parse Dialogflow Request | `ParseDialogflowRequest` | `PDFR-` |
-| Parse Payload | `ParsePayload` | `PP-` |
-| Populate Cache | `PopulateCache` | `PC-` |
-| Prompt Token Limit | `PromptTokenLimit` | `PTL-` |
-| Publish Message | `PublishMessage` | `PM-` |
-| Python | `Script` | `SCR-` |
-| Quota | `Quota` | `Q-` |
-| Raise Fault | `RaiseFault` | `RF-` |
-| Read Property Set | `ReadPropertySet` | `RPS-` |
-| Regular Expression Protection | `RegularExpressionProtection` | `RegexTP-` |
-| Reset Quota | `ResetQuota` | `RQ-` |
-| Response Cache | `ResponseCache` | `RC-` |
-| Revoke OAuth v2.0 | `RevokeOAuthV2` | `OAuthV2-` |
-| Sanitize Model Response | `SanitizeModelResponse` | `SMR-` |
-| Sanitize User Prompt | `SanitizeUserPrompt` | `SUP-` |
-| Semantic Cache Lookup | `SemanticCacheLookup` | `SCL-` |
-| Semantic Cache Populate | `SemanticCachePopulate` | `SCP-` |
-| Service Callout | `ServiceCallout` | `SC-` |
-| Set Dialogflow Response | `SetDialogflowResponse` | `SDFR-` |
-| Set Integration Request | `SetIntegrationRequest` | `SIR-` |
-| Set OAuth v2.0 Info | `SetOAuthV2Info` | `OAuthV2-` |
-| SOAP Message Validation | `MessageValidation` | `MV-` |
-| Spike Arrest | `SpikeArrest` | `SA-` |
-| Trace Capture | `TraceCapture` | `TC-` |
-| Validate SAML Assertion | `ValidateSAMLAssertion` | `SAML-` |
-| Verify API Key | `VerifyAPIKey` | `VA-` |
-| Verify IAM | `VerifyIAM` | `VIAM-` |
-| Verify JWS | `VerifyJWS` | `JWS-` |
-| Verify JWT | `VerifyJWT` | `JWT-` |
-| XML Threat Protection | `XMLThreatProtection` | `XMLTP-` |
-| XML To JSON | `XMLToJSON` | `X2J-` |
-| XSL Transform | `XSL` | `XSL-` |
+| Policy root | Default prefix |
+| --- | --- |
+| `AccessControl` | `AC-` |
+| `AccessEntity` | `AE-` |
+| `DecisionCallout` | `AID-` |
+| `AssertCondition` | `Assert-` |
+| `AssignMessage` | `AM-` |
+| `BasicAuthentication` | `BA-` |
+| `CORS` | `CORS-` |
+| `DataCapture` | `DC-` |
+| `DecodeJWS` | `JWS-` |
+| `DecodeJWT` | `JWT-` |
+| `DeleteOAuthV2Info` | `OAuthV2-` |
+| `ExternalCallout` | `EC-` |
+| `ExtractVariables` | `EV-` |
+| `FlowCallout` | `FC-` |
+| `GenerateJWS` | `JWS-` |
+| `GenerateJWT` | `JWT-` |
+| `GenerateSAMLAssertion` | `SAML-` |
+| `GetOAuthV2Info` | `OAuthV2-` |
+| `GraphQL` | `GQL-` |
+| `HMAC` | `HMAC-` |
+| `HTTPModifier` | `HTTPM-` |
+| `IntegrationCallout` | `Int-` |
+| `InvalidateCache` | `IC-` |
+| `JavaCallout` | `Java-` |
+| `Javascript` | `JS-` |
+| `JSONThreatProtection` | `JSONTP-` |
+| `JSONToXML` | `J2X-` |
+| `KeyValueMapOperations` | `KVM-` |
+| `LLMTokenQuota` | `LTQ-` |
+| `LookupCache` | `LC-` |
+| `MessageLogging` | `ML-` |
+| `MonetizationLimitsCheck` | `MC-` |
+| `OAuthV2` | `OAuthV2-` |
+| `OASValidation` | `OAS-` |
+| `ParseDialogflowRequest` | `PDFR-` |
+| `ParsePayload` | `PP-` |
+| `PopulateCache` | `PC-` |
+| `PromptTokenLimit` | `PTL-` |
+| `PublishMessage` | `PM-` |
+| `Script` | `SCR-` |
+| `Quota` | `Q-` |
+| `RaiseFault` | `RF-` |
+| `ReadPropertySet` | `RPS-` |
+| `RegularExpressionProtection` | `RegexTP-` |
+| `ResetQuota` | `RQ-` |
+| `ResponseCache` | `RC-` |
+| `RevokeOAuthV2` | `OAuthV2-` |
+| `SanitizeModelResponse` | `SMR-` |
+| `SanitizeUserPrompt` | `SUP-` |
+| `SemanticCacheLookup` | `SCL-` |
+| `SemanticCachePopulate` | `SCP-` |
+| `ServiceCallout` | `SC-` |
+| `SetDialogflowResponse` | `SDFR-` |
+| `SetIntegrationRequest` | `SIR-` |
+| `SetOAuthV2Info` | `OAuthV2-` |
+| `MessageValidation` | `MV-` |
+| `SpikeArrest` | `SA-` |
+| `TraceCapture` | `TC-` |
+| `ValidateSAMLAssertion` | `SAML-` |
+| `VerifyAPIKey` | `VA-` |
+| `VerifyIAM` | `VIAM-` |
+| `VerifyJWS` | `JWS-` |
+| `VerifyJWT` | `JWT-` |
+| `XMLThreatProtection` | `XMLTP-` |
+| `XMLToJSON` | `X2J-` |
+| `XSL` | `XSL-` |
 
 Use `--only AX113` in the CLI to find naming warnings, or `--ignore AX113` to suppress them. The extension's `ignore` setting and inline suppression also apply. The quick fix offers suppression; renaming a policy and its references is not automatic.
 
