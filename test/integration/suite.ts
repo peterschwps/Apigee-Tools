@@ -724,19 +724,20 @@ const tests: [string, () => Promise<void>][] = [
           'apigeeTools.showFlow',
           document.uri,
         );
-        const tab = await waitFor('the flow tab', () =>
+        // VS Code may add the tab before it brings it to the front
+        const tab = await waitFor('the active flow tab', () =>
           vscode.window.tabGroups.all
             .flatMap(group => group.tabs)
             .find(
               item =>
                 item.input instanceof vscode.TabInputWebview &&
-                item.input.viewType.endsWith('apigeeTools.flow'),
+                item.input.viewType.endsWith('apigeeTools.flow') &&
+                item.isActive,
             ),
         );
         assert.equal(tab.label, 'Flow · hello');
         // In the editor's group, in front, so that files open beside it
         assert.equal(tab.group.viewColumn, column);
-        assert.ok(tab.isActive);
         assert.deepEqual(gcloudCalls(), []);
         assert.deepEqual(requests, []);
       } finally {
