@@ -25,7 +25,7 @@ VS Code pauses Apigee Tools diagnostics in files with Git merge conflict markers
 | AX110 | Deprecated element or documented X compatibility concern (warning) |
 | AX111 | RouteRule target endpoint missing from the proxy bundle |
 | AX112 | Policy file listed in a proxy or shared flow manifest is missing (warning) |
-| AX113 | Policy name does not use the selected prefix for its type (warning) |
+| AX113 | Policy name does not match the naming conventions for its type (warning) |
 | AX114 | Policy file name does not match its root name attribute (error) |
 | AX115 | Bundle resource has no static reference (warning) |
 
@@ -35,79 +35,78 @@ Checks for unknown elements and attributes apply only to complete reviewed conte
 
 ## Policy name prefixes
 
-AX113 checks the policy XML's root `name` attribute against the prefix selected for that policy type, in both proxy and shared flow policies and supported standalone policy XML. Prefixes are case-sensitive and include a hyphen: `AM-SetHeaders` is accepted for AssignMessage; `am-SetHeaders`, `AM_SetHeaders`, and `SA-SetHeaders` are not. File names and `DisplayName` are not checked by this rule.
+AX113 checks the root `name` attribute of policies in proxies, shared flows and supported standalone XML files. The warning suggests the default prefix observed in the Apigee UI. [Google recommends short type prefixes](https://docs.cloud.google.com/apigee/docs/api-platform/fundamentals/best-practices-api-proxy-design-and-development#naming-conventions). AX114 checks the file name separately.
 
-These prefixes are this linter's convention, not mandatory Apigee syntax. [Google recommends short type prefixes](https://docs.cloud.google.com/apigee/docs/api-platform/fundamentals/best-practices-api-proxy-design-and-development#naming-conventions), but does not define one complete binding list. The selection draws on the [Apigee naming recommendations](https://discuss.google.dev/t/apigee-naming-convention/17403), [apigeelint's catalogue](https://github.com/apigee/apigeelint/blob/main/lib/package/plugins/policyMetaData.json), and documented examples such as [HTTPModifier's HM prefix](https://docs.cloud.google.com/apigee/docs/api-platform/reference/policies/http-modifier-policy). Related types may share a prefix.
+The check accepts a hyphen or a period followed by a nonempty name and ignores prefix case. It also accepts type-specific aliases and standalone names from [apigeelint 2.85.1 PO007](https://github.com/apigee/apigeelint/blob/255b00f9da32b128dfc9dc3f6b621bc533da40d0/lib/package/plugins/PO007-policyNameConventions.js) and its [policy catalogue](https://github.com/apigee/apigeelint/blob/255b00f9da32b128dfc9dc3f6b621bc533da40d0/lib/package/plugins/policyMetaData.json). For example, `AM-SetHeaders`, `am.SetHeaders` and `Build-SetHeaders` pass for Assign Message. `AM_SetHeaders`, `AM-` and `SA-SetHeaders` trigger a warning. AI Decision and Parse Payload use their UI prefixes only.
 
-| Policy root | Prefix |
+| Policy root | Default prefix |
 | --- | --- |
-| AccessControl | `AC-` |
-| AccessEntity | `AE-` |
-| AssertCondition | `AC-` |
-| AssignMessage | `AM-` |
-| BasicAuthentication | `BA-` |
-| CORS | `CORS-` |
-| DataCapture | `DC-` |
-| DecodeJWS | `JWS-` |
-| DecodeJWT | `JWT-` |
-| DeleteOAuthV2Info | `DOA-` * |
-| ExternalCallout | `EC-` |
-| ExtractVariables | `EV-` |
-| FlowCallout | `FC-` |
-| GenerateJWS | `JWS-` |
-| GenerateJWT | `JWT-` |
-| GenerateSAMLAssertion | `SAML-` |
-| GetOAuthV2Info | `GOA-` * |
-| GraphQL | `GQL-` |
-| HMAC | `HMAC-` |
-| HTTPModifier | `HM-` |
-| IntegrationCallout | `INT-` |
-| InvalidateCache | `IC-` |
-| JavaCallout | `JC-` |
-| Javascript | `JS-` |
-| JSONThreatProtection | `JTP-` |
-| JSONToXML | `J2X-` |
-| KeyValueMapOperations | `KVM-` |
-| LLMTokenQuota | `LTQ-` |
-| LookupCache | `LC-` |
-| MessageLogging | `ML-` |
-| MessageValidation | `MV-` |
-| MonetizationLimitsCheck | `MLC-` * |
-| OASValidation | `OAS-` |
-| OAuthV2 | `OA-` |
-| ParseDialogflowRequest | `PDFR-` |
-| ParsePayload | `PP-` * |
-| PopulateCache | `PC-` |
-| PromptTokenLimit | `PTL-` |
-| PublishMessage | `PM-` |
-| Script (Python) | `PY-` * |
-| Quota | `Q-` |
-| RaiseFault | `RF-` |
-| ReadPropertySet | `RPS-` |
-| RegularExpressionProtection | `RE-` |
-| ResetQuota | `RQ-` |
-| ResponseCache | `RC-` |
-| RevokeOAuthV2 | `OAR-` |
-| SanitizeModelResponse | `SMR-` |
-| SanitizeUserPrompt | `SUP-` |
-| SemanticCacheLookup | `SCL-` |
-| SemanticCachePopulate | `SCP-` |
-| ServiceCallout | `SC-` |
-| SetDialogflowResponse | `SDFR-` |
-| SetIntegrationRequest | `SIR-` |
-| SetOAuthV2Info | `SOA-` * |
-| SpikeArrest | `SA-` |
-| TraceCapture | `TC-` |
-| ValidateSAMLAssertion | `SAML-` |
-| VerifyAPIKey | `VAK-` |
-| VerifyIAM | `VIAM-` |
-| VerifyJWS | `JWS-` |
-| VerifyJWT | `JWT-` |
-| XMLToJSON | `X2J-` |
-| XMLThreatProtection | `XTP-` |
-| XSL | `XSL-` |
-
-\* Chosen by this project: none of the sources above names a prefix for this policy type.
+| `AccessControl` | `AC-` |
+| `AccessEntity` | `AE-` |
+| `DecisionCallout` | `AID-` |
+| `AssertCondition` | `Assert-` |
+| `AssignMessage` | `AM-` |
+| `BasicAuthentication` | `BA-` |
+| `CORS` | `CORS-` |
+| `DataCapture` | `DC-` |
+| `DecodeJWS` | `JWS-` |
+| `DecodeJWT` | `JWT-` |
+| `DeleteOAuthV2Info` | `OAuthV2-` |
+| `ExternalCallout` | `EC-` |
+| `ExtractVariables` | `EV-` |
+| `FlowCallout` | `FC-` |
+| `GenerateJWS` | `JWS-` |
+| `GenerateJWT` | `JWT-` |
+| `GenerateSAMLAssertion` | `SAML-` |
+| `GetOAuthV2Info` | `OAuthV2-` |
+| `GraphQL` | `GQL-` |
+| `HMAC` | `HMAC-` |
+| `HTTPModifier` | `HTTPM-` |
+| `IntegrationCallout` | `Int-` |
+| `InvalidateCache` | `IC-` |
+| `JavaCallout` | `Java-` |
+| `Javascript` | `JS-` |
+| `JSONThreatProtection` | `JSONTP-` |
+| `JSONToXML` | `J2X-` |
+| `KeyValueMapOperations` | `KVM-` |
+| `LLMTokenQuota` | `LTQ-` |
+| `LookupCache` | `LC-` |
+| `MessageLogging` | `ML-` |
+| `MonetizationLimitsCheck` | `MC-` |
+| `OAuthV2` | `OAuthV2-` |
+| `OASValidation` | `OAS-` |
+| `ParseDialogflowRequest` | `PDFR-` |
+| `ParsePayload` | `PP-` |
+| `PopulateCache` | `PC-` |
+| `PromptTokenLimit` | `PTL-` |
+| `PublishMessage` | `PM-` |
+| `Script` | `SCR-` |
+| `Quota` | `Q-` |
+| `RaiseFault` | `RF-` |
+| `ReadPropertySet` | `RPS-` |
+| `RegularExpressionProtection` | `RegexTP-` |
+| `ResetQuota` | `RQ-` |
+| `ResponseCache` | `RC-` |
+| `RevokeOAuthV2` | `OAuthV2-` |
+| `SanitizeModelResponse` | `SMR-` |
+| `SanitizeUserPrompt` | `SUP-` |
+| `SemanticCacheLookup` | `SCL-` |
+| `SemanticCachePopulate` | `SCP-` |
+| `ServiceCallout` | `SC-` |
+| `SetDialogflowResponse` | `SDFR-` |
+| `SetIntegrationRequest` | `SIR-` |
+| `SetOAuthV2Info` | `OAuthV2-` |
+| `MessageValidation` | `MV-` |
+| `SpikeArrest` | `SA-` |
+| `TraceCapture` | `TC-` |
+| `ValidateSAMLAssertion` | `SAML-` |
+| `VerifyAPIKey` | `VA-` |
+| `VerifyIAM` | `VIAM-` |
+| `VerifyJWS` | `JWS-` |
+| `VerifyJWT` | `JWT-` |
+| `XMLThreatProtection` | `XMLTP-` |
+| `XMLToJSON` | `X2J-` |
+| `XSL` | `XSL-` |
 
 Use `--only AX113` in the CLI to find naming warnings, or `--ignore AX113` to suppress them. The extension's `ignore` setting and inline suppression also apply. The quick fix offers suppression; renaming a policy and its references is not automatic.
 

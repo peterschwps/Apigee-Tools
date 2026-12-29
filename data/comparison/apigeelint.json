@@ -171,6 +171,11 @@
   ],
   "sourceGaps": [
     {
+      "sourceId": "decision-callout-policy",
+      "rules": ["PO007", "PO029"],
+      "assessment": "The pinned policy catalogue omits DecisionCallout. AX113 uses the AI Decision prefix from the Apigee UI. The policy's remaining XML structure needs a separate review."
+    },
+    {
       "sourceId": "api-proxy-configuration-reference",
       "rules": [
         "PD005",

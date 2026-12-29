@@ -75,7 +75,12 @@ const expectedRoots: Partial<Record<DocumentKind, string>> = {
 };
 
 // Selected policy name prefixes and the naming conventions they are based on
-const policyPrefixes: Readonly<Record<string, string>> =
+type PolicyPrefix = {
+  prefix: string;
+  aliases?: readonly string[];
+  standalone?: readonly string[];
+};
+const policyPrefixes: Readonly<Record<string, PolicyPrefix>> =
   policyPrefixData.prefixes;
 const namingConventions = policyPrefixData.source;
 
@@ -628,11 +633,11 @@ function policyNameIssues(
   if (name.valueStart === undefined || name.valueEnd === undefined) return [];
   const issues: LintIssue[] = [];
   const prefix = ownValue(policyPrefixes, root.name);
-  if (prefix && !name.value.startsWith(prefix)) {
+  if (prefix && !matchesPolicyPrefix(name.value, prefix)) {
     issues.push({
       rule: 'AX113',
       severity: 'warning',
-      message: `Policy name "${name.value}" should start with "${prefix}" for <${root.name}>.`,
+      message: `Non-standard policy name "${name.value}". The Apigee UI uses "${prefix.prefix}" for <${root.name}>.`,
       start: name.valueStart,
       end: name.valueEnd,
       source: namingConventions,
@@ -654,6 +659,18 @@ function policyNameIssues(
     }
   }
   return issues;
+}
+
+/** PO007 also accepts a few complete names without a separator or suffix. */
+function matchesPolicyPrefix(name: string, rule: PolicyPrefix): boolean {
+  if (rule.standalone?.includes(name.toLowerCase())) return true;
+  const match = /^([A-Za-z0-9]+)[-.].+$/.exec(name);
+  if (!match) return false;
+  const prefix = match[1].toLowerCase();
+  return (
+    prefix === rule.prefix.slice(0, -1).toLowerCase() ||
+    rule.aliases?.includes(prefix) === true
+  );
 }
 
 /** Returns the range of an element name, where element-level issues appear. */
